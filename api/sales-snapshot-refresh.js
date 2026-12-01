@@ -86,6 +86,7 @@ export default async function handler(req, res) {
     // A failed read is not a missing row. Stop before any upstream work.
     const existing = await readSnapshot();
     const catalog = await fetchCatalog();
+    if(catalog.summary?.catalogComplete!==true||catalog.summary?.scrapsBackendOk!==true)throw Error('catalog_incomplete');
 
     // Legacy Steam snapshot scope remains unchanged. Add resolved IDs only to this daily run.
     const catalogRows = uniqueSteamRows(catalog.rows);
@@ -138,6 +139,7 @@ export default async function handler(req, res) {
       };
     }
 
+    if(!successfulChecks)throw Error('steam_all_failed');
     snapshot.cursor = 0;
     snapshot.cycle = Number(snapshot.cycle || 0) + 1;
     snapshot.generatedAt = checkedAt;
@@ -162,7 +164,7 @@ export default async function handler(req, res) {
       uniqueSteamRequests:union.length,
     };
 
-    if (!dryRun) await writeSnapshot(snapshot, metadata);
+    if (!dryRun) await writeSnapshot(snapshot, metadata, existing);
 
     return res.status(200).json({
       ok: true,
@@ -174,7 +176,7 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('[sales-snapshot-refresh]', error?.message || error);
-    return res.status(503).json({
+    return res.status(error?.message==='sale_snapshot_write_conflict'?409:503).json({
       ok: false,
       dryRun,
       error: String(error?.message || 'sale_snapshot_refresh_failed'),
