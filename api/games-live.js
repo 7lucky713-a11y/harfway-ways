@@ -1,3 +1,4 @@
+import { loadLabelCatalog } from './ways-labels.js';
 import staticGamesHandler from './games.js';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
@@ -90,7 +91,7 @@ async function fetchEditorGames() {
   const games = Array.isArray(data?.state?.games) ? data.state.games : [];
   const entries = games.map(normalizeGame).filter(game => game.status === 'published' && game.video).sort((a, b) => a.sortOrder - b.sortOrder);
   if (!entries.length) throw new Error('editor_state_has_no_published_games');
-  return entries;
+  return {entries,games};
 }
 
 function preferText(coreValue, waysValue) {
@@ -182,10 +183,14 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   try {
-    const editorEntries = await fetchEditorGames();
-    const { entries, core } = await mergeCoreMetadata(editorEntries);
+    const editor = await fetchEditorGames();
+    const includeLabels=req.query?.includeLabels==='1';
+    const [{ entries, core },labelCatalog] = await Promise.all([
+      mergeCoreMetadata(editor.entries),
+      includeLabels?loadLabelCatalog(editor.games).catch(()=>({ok:false,error:'labels_unavailable'})):Promise.resolve(null)
+    ]);
     const shuffledEntries = shuffleEntries(entries);
-    return res.status(200).json({ ok: true, source: core.ok ? 'playback-editor-live+shared-content-core' : 'playback-editor-live', core, entries: shuffledEntries, count: shuffledEntries.length });
+    return res.status(200).json({ ok: true, source: core.ok ? 'playback-editor-live+shared-content-core' : 'playback-editor-live', core, entries: shuffledEntries, count: shuffledEntries.length, ...(includeLabels?{labelCatalog}:{}) });
   } catch (error) {
     console.warn('[ways-games-live] editor unavailable; using Git fallback:', error?.message || error);
     try {
