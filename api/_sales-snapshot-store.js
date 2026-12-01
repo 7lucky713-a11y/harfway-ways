@@ -78,6 +78,7 @@ export async function writeSnapshot(snapshot, metadata = {}) {
     states: snapshot.states && typeof snapshot.states === 'object' ? snapshot.states : {},
     generatedAt: snapshot.generatedAt || now,
     catalogUpdatedAt: snapshot.catalogUpdatedAt || null,
+    ...(snapshot.daily ? {daily:snapshot.daily} : {}),
   });
 
   const meta = {

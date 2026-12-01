@@ -12,9 +12,10 @@ function parseSseJson(text) {
   return null;
 }
 
-async function mcpPost(body, sessionId = '') {
+async function mcpPost(body, sessionId = '', deadline=Infinity) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const remaining=deadline-Date.now();if(remaining<=0)throw Error('fanatical_deadline');
+  const timer = setTimeout(() => controller.abort(), Math.min(9000,remaining));
   try {
     const headers = {
       'content-type': 'application/json',
@@ -41,7 +42,7 @@ async function mcpPost(body, sessionId = '') {
   }
 }
 
-async function openSession() {
+async function openSession(deadline=Infinity) {
   const init = await mcpPost({
     jsonrpc: '2.0',
     id: 1,
@@ -51,9 +52,9 @@ async function openSession() {
       capabilities: {},
       clientInfo: { name: 'harfway-sale-watch', version: '1.0' }
     }
-  });
+  },'',deadline);
   if (!init.sessionId || !init.data?.result) throw new Error('fanatical_mcp_init_failed');
-  await mcpPost({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} }, init.sessionId);
+  await mcpPost({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} }, init.sessionId,deadline);
   return init.sessionId;
 }
 
@@ -148,6 +149,22 @@ function normalizeProduct(product, currency) {
     affiliateUrl: available ? awinDeepLink(destinationUrl, appid) : '',
     source: 'fanatical-mcp'
   };
+}
+export async function getDailyFanatical(appids,deadline=Date.now()+60000){
+ const ids=[...new Set(appids.map(String))];if(ids.length>600||ids.some(id=>!/^\d{1,12}$/.test(id)))throw Error('fanatical_daily_ids');
+ const products={};
+ try{
+  const session=await openSession(deadline);let callId=10;
+  for(let i=0;i<ids.length;i+=BATCH_SIZE){
+    const batch=ids.slice(i,i+BATCH_SIZE);
+    const call=await mcpPost(callPayload(callId++,batch),session,deadline);
+    const payload=unwrapToolResult(call.data);
+    if(!Array.isArray(payload?.products)||String(payload.currency||'').toUpperCase()!=='JPY')throw Error('fanatical_daily_payload');
+    const allowed=new Set(batch),checkedAt=new Date().toISOString();
+    for(const product of payload.products){const p=normalizeProduct(product,payload.currency);if(p&&allowed.has(p.appid))products[p.appid]={...p,checkedAt};}
+  }
+  return {ok:true,products};
+ }catch{return {ok:false,products:{}};}
 }
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

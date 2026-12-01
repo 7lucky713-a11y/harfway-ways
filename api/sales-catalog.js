@@ -205,10 +205,11 @@ export default async function handler(req, res) {
   res.setHeader('X-Robots-Tag', 'index, follow');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   try {
+    let refsOk=true,articlesOk=true;
     const [games, contentRefs, salvagedArticles, scraps] = await Promise.all([
       fetchCoreGames(),
-      fetchContentRefs().catch(error => { console.error('[sales-catalog] content refs query failed', error?.message || error); return new Map(); }),
-      fetchSalvagedArticles().catch(error => { console.error('[sales-catalog] salvaged article query failed', error?.message || error); return new Map(); }),
+      fetchContentRefs().catch(error => { refsOk=false; console.error('[sales-catalog] content refs query failed', error?.message || error); return new Map(); }),
+      fetchSalvagedArticles().catch(error => { articlesOk=false; console.error('[sales-catalog] salvaged article query failed', error?.message || error); return new Map(); }),
       fetchScraps()
     ]);
     const coreRows = games.map(game => {
@@ -242,6 +243,7 @@ export default async function handler(req, res) {
       ok: true, source: 'shared-content-core + content-refs + scraps-recovery', articlePolicy: 'archive-salvager-only', scrapPolicy: 'scraps-recovery + core refs',
       updatedAt: new Date().toISOString(),
       summary: {
+        catalogComplete: refsOk&&articlesOk&&scraps.ok&&games.length<500&&Boolean(getDatabaseUrl()),
         total: rows.length, steamLinked, articleRows: articleRows.length, articleWithoutSteam,
         scrapRows: scrapRows.length, scrapSteamLinked, scrapsBackendRaw: scraps.rawCount, scrapsBackendOk: scraps.ok, sourceCounts
       },

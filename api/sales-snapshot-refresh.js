@@ -1,3 +1,5 @@
+import { getDailyFanatical } from './fanatical-prices-public.js';
+import { prepareDaily, proofSnapshot } from '../lib/sale-daily-generator.js';
 import { getSteamPrices } from './_steam-sale-core.js';
 import {
   emptySnapshot,
@@ -76,6 +78,8 @@ export default async function handler(req, res) {
 
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
+  // No real database or provider calls in preview.
+  if(dryRun){const fixture=proofSnapshot();return res.status(200).json({ok:true,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length});}
 
   try {
     const [catalog, existing] = await Promise.all([
@@ -98,7 +102,7 @@ export default async function handler(req, res) {
     const selectedIds = selectedRows.map((row) => String(row.appid));
     const rowByAppid = new Map(selectedRows.map((row) => [String(row.appid), row]));
 
-    const priceResult = await getSteamPrices(selectedIds, true);
+    const [priceResult,fanResult] = await Promise.all([getSteamPrices(selectedIds,true),getDailyFanatical(selectedIds,Date.now()+60000)]);
     const checkedAt = new Date().toISOString();
     let successfulChecks = 0;
     let failedChecks = 0;
@@ -131,6 +135,8 @@ export default async function handler(req, res) {
     snapshot.cycle = Number(snapshot.cycle || 0) + 1;
     snapshot.generatedAt = checkedAt;
     snapshot.catalogUpdatedAt = catalog.updatedAt || null;
+    let dailyStatus='updated';
+    try{snapshot.daily=prepareDaily({catalog,steamResult:priceResult,fanResult});}catch{dailyStatus='not_updated';}
 
     const saleItems = snapshotSaleItems(snapshot);
     const metadata = {
@@ -144,6 +150,7 @@ export default async function handler(req, res) {
       cycle: snapshot.cycle,
       bootstrap: isBootstrap,
       durationMs: Date.now() - startedAt,
+      dailyStatus,
     };
 
     if (!dryRun) await writeSnapshot(snapshot, metadata);

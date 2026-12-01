@@ -1,3 +1,4 @@
+import { readDaily, proofSnapshot } from '../lib/sale-daily-generator.js';
 import { previewDailyView } from '../lib/sale-daily-view.js';
 import {
   readSnapshot,
@@ -60,6 +61,19 @@ export default async function handler(req, res) {
   }
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
 
+  if(req.query?.view==='daily'){
+    res.setHeader('Cache-Control','no-store');
+    try{
+      const preview=process.env.VERCEL_ENV!=='production';
+      const data=readDaily(preview?proofSnapshot():await readSnapshot());
+      if(!preview){
+        const expiries=[Date.parse(data.updatedAt)+26*3600000,...Object.values(data.prices).flatMap(p=>[Date.parse(p.checkedAt)+26*3600000,p.saleEndsAt&&p.onSale?Date.parse(p.saleEndsAt):Infinity]),...Object.values(data.products).flatMap(p=>[Date.parse(p.checkedAt)+26*3600000,p.validUntil?Date.parse(p.validUntil):Infinity])];
+        const ttl=Math.max(0,Math.min(300,Math.floor((Math.min(...expiries)-Date.now())/1000)));
+        if(ttl>0)res.setHeader('Cache-Control','public, s-maxage='+ttl);
+      }
+      return res.status(200).json({...data,...(preview?{preview:true}:{})});
+    }catch{return res.status(503).json({ok:false,error:'daily_snapshot_not_ready'});}
+  }
   if(req.query?.view==='daily-proof'){
     res.setHeader('Cache-Control','no-store');
     if(process.env.VERCEL_ENV!=='preview')return res.status(404).json({ok:false,error:'not_found'});

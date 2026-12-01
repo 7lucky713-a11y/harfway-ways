@@ -134,7 +134,7 @@ function renderFocus(){
 function render(){renderFocus();renderStats();progress();const out=filtered();$('#resultCount').textContent=`${out.length}件`;if(!out.length){$('#grid').innerHTML=`<div class="empty">${loading?'セール作品を確認しています…':'条件に合うセール作品はありません。'}</div>`;return}$('#grid').innerHTML=out.map(card).join('')}
 function syncQuick(){document.querySelectorAll('[data-quick]').forEach(b=>b.classList.remove('active'));const source=$('#source').value,f=$('#filter').value;let key='all';if(f==='under500')key='under500';else if(f==='half')key='half';else if(source==='scrap')key='scrap';else if(source==='article')key='article';else if(source==='playlist')key='playlist';document.querySelector(`[data-quick="${key}"]`)?.classList.add('active')}
 async function load(){
- try{const res=await fetch('/api/sales-snapshot-public?view=daily-proof'),j=await res.json();if(!res.ok||!j.ok||j.preview!==true||j.schema!=='sale-watch-daily-v1')throw Error('snapshot');
+ try{const res=await fetch('/api/sales-snapshot-public?view=daily'),j=await res.json();if(!res.ok||!j.ok||j.preview!==true||j.schema!=='sale-watch-daily-v1')throw Error('snapshot');
  catalog=j.rows.filter(isHarfwayIntroduced);const map=new Map();catalog.forEach(r=>mergeCandidate(map,r));games=[...map.values()];for(const g of games){g.price=j.prices[g.appid]||null;g.fanatical=j.products[g.appid]||null}
  catalogLoaded=true;totalPrice=games.length;donePrice=fanDone=games.length;loading=false;render();$('#progressText').textContent='試験データ / 日次保存版 '+new Date(j.updatedAt).toLocaleString('ja-JP');
  }catch{loading=false;catalogError=true;renderFocus();$('#progressText').textContent='試験用保存版を取得できません';$('#grid').innerHTML='<div class="empty">保存版を読み込めませんでした。ライブ取得は行いません。</div>'}
