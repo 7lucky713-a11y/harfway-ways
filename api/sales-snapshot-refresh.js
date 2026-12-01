@@ -1,3 +1,6 @@
+import { getDailyFanatical } from './fanatical-prices-public.js';
+import { resolveDailyArticle } from './article-steam-public.js';
+import { prepareDaily, proofSnapshot, resolveDailyCatalog } from '../lib/sale-daily-generator.js';
 import { getSteamPrices } from './_steam-sale-core.js';
 import {
   emptySnapshot,
@@ -76,14 +79,19 @@ export default async function handler(req, res) {
 
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
+  // No real database or provider calls in preview.
+  if(dryRun){const fixture=proofSnapshot();return res.status(200).json({ok:true,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length});}
 
   try {
-    const [catalog, existing] = await Promise.all([
-      fetchCatalog(),
-      readSnapshot().catch(() => null),
-    ]);
+    // A failed read is not a missing row. Stop before any upstream work.
+    const existing = await readSnapshot();
+    const catalog = await fetchCatalog();
+    if(catalog.summary?.catalogComplete!==true||catalog.summary?.scrapsBackendOk!==true)throw Error('catalog_incomplete');
 
+    // Legacy Steam snapshot scope remains unchanged. Add resolved IDs only to this daily run.
     const catalogRows = uniqueSteamRows(catalog.rows);
+    let dailyCatalog=null,dailyReason=null;
+    try{dailyCatalog=await resolveDailyCatalog(catalog,resolveDailyArticle);}catch(e){dailyReason=String(e?.message||'daily_catalog_failed');}
     if (!catalogRows.length) throw new Error('catalog_has_no_steam_rows');
 
     const snapshot = existing || emptySnapshot();
@@ -98,7 +106,11 @@ export default async function handler(req, res) {
     const selectedIds = selectedRows.map((row) => String(row.appid));
     const rowByAppid = new Map(selectedRows.map((row) => [String(row.appid), row]));
 
-    const priceResult = await getSteamPrices(selectedIds, true);
+    let dailyIds=dailyCatalog?[...new Set(dailyCatalog.rows.map(r=>r.appid).filter(Boolean))]:[];
+    let union=[...new Set([...selectedIds,...dailyIds])];
+    if(!dailyIds.length||union.length>MAX_DAILY_CATALOG_SIZE){dailyReason=dailyReason||'daily_catalog_size';dailyCatalog=null;dailyIds=[];union=selectedIds;}
+    // Fanatical is only an enrichment of HARF-WAY introduction history.
+    const [priceResult,fanResult] = await Promise.all([getSteamPrices(union,true,startedAt+250000),dailyCatalog?getDailyFanatical(dailyIds,Date.now()+60000):Promise.resolve({ok:false,products:{}})]);
     const checkedAt = new Date().toISOString();
     let successfulChecks = 0;
     let failedChecks = 0;
@@ -123,14 +135,17 @@ export default async function handler(req, res) {
         discount: Number(price.discountPercent || 0),
         store: row.steamUrl || row.storeUrl || `https://store.steampowered.com/app/${appid}/`,
         onSale: Boolean(price.onSale),
-        checkedAt,
+        checkedAt: Number.isFinite(price.fetchedAt)?new Date(price.fetchedAt).toISOString():checkedAt,
       };
     }
 
+    if(!successfulChecks)throw Error('steam_all_failed');
     snapshot.cursor = 0;
     snapshot.cycle = Number(snapshot.cycle || 0) + 1;
     snapshot.generatedAt = checkedAt;
     snapshot.catalogUpdatedAt = catalog.updatedAt || null;
+    let dailyStatus='not_updated';
+    if(dailyCatalog){try{snapshot.daily=prepareDaily({catalog:dailyCatalog,steamResult:priceResult,fanResult});dailyStatus='updated';dailyReason=null;}catch(e){dailyReason=String(e?.message||'daily_generation_failed');}}
 
     const saleItems = snapshotSaleItems(snapshot);
     const metadata = {
@@ -144,9 +159,18 @@ export default async function handler(req, res) {
       cycle: snapshot.cycle,
       bootstrap: isBootstrap,
       durationMs: Date.now() - startedAt,
+      dailyStatus,
+      dailyReason,
+      dailyEligibleCount:dailyIds.length,
+      dailyRows:snapshot.daily?.rows?.length||0,
+      dailyGeneratedAt:snapshot.daily?.generatedAt||null,
+      dailySteamCount:Object.keys(snapshot.daily?.prices||{}).length,
+      dailyFanaticalCount:Object.keys(snapshot.daily?.products||{}).length,
+      uniqueSteamRequests:union.length,
+      steamResults:priceResult instanceof Map?priceResult.size:null,
     };
 
-    if (!dryRun) await writeSnapshot(snapshot, metadata);
+    if (!dryRun) await writeSnapshot(snapshot, metadata, existing);
 
     return res.status(200).json({
       ok: true,
@@ -158,7 +182,7 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('[sales-snapshot-refresh]', error?.message || error);
-    return res.status(503).json({
+    return res.status(error?.message==='sale_snapshot_write_conflict'?409:503).json({
       ok: false,
       dryRun,
       error: String(error?.message || 'sale_snapshot_refresh_failed'),

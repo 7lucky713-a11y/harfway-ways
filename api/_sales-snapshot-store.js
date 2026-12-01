@@ -3,6 +3,7 @@ import { neon } from '@neondatabase/serverless';
 export const SALES_SNAPSHOT_ID = 'runtime-sale-watch-live-v1';
 export const SALES_SNAPSHOT_URL = 'runtime://sale-watch/live-v1';
 export const SALES_SNAPSHOT_VERSION = 1;
+const READ_BODY = Symbol('snapshot_read_body');
 // Daily refresh at 06:07 JST; allow a two-hour buffer for delayed cron execution.
 export const SALES_PUBLIC_MAX_AGE_HOURS = 26;
 
@@ -57,18 +58,26 @@ export async function readSnapshot() {
 
   if (!rows.length) return null;
   const row = rows[0];
-  const snapshot = safeJson(row.body_text, emptySnapshot());
+  // Fail closed if the existing record is corrupt; never silently bootstrap.
+  let snapshot;
+  try { snapshot = typeof row.body_text === 'string' ? JSON.parse(row.body_text) : row.body_text; }
+  catch { throw Error('sale_snapshot_corrupt'); }
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || snapshot.version !== SALES_SNAPSHOT_VERSION || !snapshot.states || typeof snapshot.states !== 'object' || Array.isArray(snapshot.states)) throw Error('sale_snapshot_corrupt');
   const metadata = safeJson(row.metadata, {});
-  return {
+  const result = {
     ...emptySnapshot(),
     ...snapshot,
     states: snapshot.states && typeof snapshot.states === 'object' ? snapshot.states : {},
     metadata,
     updatedAt: row.updated_at || null,
   };
+  if (typeof row.body_text !== 'string') throw Error('sale_snapshot_body_type');
+  Object.defineProperty(result, READ_BODY, {value:row.body_text});
+  return result;
 }
 
-export async function writeSnapshot(snapshot, metadata = {}) {
+export async function writeSnapshot(snapshot, metadata = {}, previous) {
+  if(previous!==null && (typeof previous!=='object'||typeof previous[READ_BODY]!=='string'))throw Error('snapshot_write_precondition_required');
   const sql = getSql();
   const now = new Date().toISOString();
   const bodyText = JSON.stringify({
@@ -78,6 +87,7 @@ export async function writeSnapshot(snapshot, metadata = {}) {
     states: snapshot.states && typeof snapshot.states === 'object' ? snapshot.states : {},
     generatedAt: snapshot.generatedAt || now,
     catalogUpdatedAt: snapshot.catalogUpdatedAt || null,
+    ...(snapshot.daily ? {daily:snapshot.daily} : {}),
   });
 
   const meta = {
@@ -88,7 +98,9 @@ export async function writeSnapshot(snapshot, metadata = {}) {
     generatedAt: snapshot.generatedAt || now,
   };
 
-  await sql`
+  // Match the exact previously observed body, not a rounded JS timestamp.
+  // Missing row is an explicit create-only operation. No automatic retry.
+  const rows = previous === null ? await sql`
     INSERT INTO core.contents (
       id, content_type, title, url, published_at, excerpt, body_text,
       featured_image_url, status, source, metadata, created_at, updated_at
@@ -107,17 +119,23 @@ export async function writeSnapshot(snapshot, metadata = {}) {
       NOW(),
       NOW()
     )
-    ON CONFLICT (id) DO UPDATE SET
-      title = EXCLUDED.title,
-      url = EXCLUDED.url,
-      published_at = EXCLUDED.published_at,
-      excerpt = EXCLUDED.excerpt,
-      body_text = EXCLUDED.body_text,
-      status = EXCLUDED.status,
-      source = EXCLUDED.source,
-      metadata = EXCLUDED.metadata,
+    ON CONFLICT (id) DO NOTHING
+    RETURNING id
+  ` : await sql`
+    UPDATE core.contents SET
+      title = 'SALE WATCH live snapshot',
+      url = ${SALES_SNAPSHOT_URL},
+      published_at = NOW(),
+      excerpt = 'Precomputed current Steam sale snapshot for HARF-WAY reader surfaces.',
+      body_text = ${bodyText},
+      metadata = ${JSON.stringify(meta)}::jsonb,
       updated_at = NOW()
+    WHERE id = ${SALES_SNAPSHOT_ID}
+      AND content_type = 'sale_snapshot' AND source = 'sale-watch' AND status = 'active'
+      AND body_text = ${previous[READ_BODY]}
+    RETURNING id
   `;
+  if(rows.length!==1)throw Error('sale_snapshot_write_conflict');
 }
 
 export function snapshotSaleItems(snapshot, maxAgeHours = SALES_PUBLIC_MAX_AGE_HOURS) {

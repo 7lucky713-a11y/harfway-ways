@@ -197,7 +197,7 @@ async function fetchSteamApp(appid, attempt = 0) {
   return fallback?.ok ? fallback : { ...primary, fallbackAttempted: true, fallbackError: fallback?.error || null };
 }
 
-export async function getSteamPrices(appids, forceRefresh = false) {
+export async function getSteamPrices(appids, forceRefresh = false, deadline = Infinity) {
   const unique = [...new Set((appids || []).map(String).filter(v => /^\d+$/.test(v)))];
   const now = Date.now();
   const result = new Map();
@@ -212,6 +212,9 @@ export async function getSteamPrices(appids, forceRefresh = false) {
   }
 
   for (let i = 0; i < missing.length; i += CONCURRENCY) {
+    // Daily runs reserve time for the current request group and persistence.
+    // Existing live callers have no deadline and retain their previous behavior.
+    if (Date.now() + 25000 > deadline) break;
     const group = missing.slice(i, i + CONCURRENCY);
     const rows = await Promise.all(group.map(fetchSteamApp));
     for (const row of rows) {
