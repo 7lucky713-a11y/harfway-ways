@@ -1,5 +1,6 @@
 import { getDailyFanatical } from './fanatical-prices-public.js';
-import { prepareDaily, proofSnapshot } from '../lib/sale-daily-generator.js';
+import { resolveDailyArticle } from './article-steam-public.js';
+import { prepareDaily, proofSnapshot, resolveDailyCatalog } from '../lib/sale-daily-generator.js';
 import { getSteamPrices } from './_steam-sale-core.js';
 import {
   emptySnapshot,
@@ -86,7 +87,10 @@ export default async function handler(req, res) {
     const existing = await readSnapshot();
     const catalog = await fetchCatalog();
 
+    // Legacy Steam snapshot scope remains unchanged. Add resolved IDs only to this daily run.
     const catalogRows = uniqueSteamRows(catalog.rows);
+    let dailyCatalog=null;
+    try{dailyCatalog=await resolveDailyCatalog(catalog,resolveDailyArticle);}catch{/* legacy snapshot can still refresh */}
     if (!catalogRows.length) throw new Error('catalog_has_no_steam_rows');
 
     const snapshot = existing || emptySnapshot();
@@ -101,7 +105,11 @@ export default async function handler(req, res) {
     const selectedIds = selectedRows.map((row) => String(row.appid));
     const rowByAppid = new Map(selectedRows.map((row) => [String(row.appid), row]));
 
-    const [priceResult,fanResult] = await Promise.all([getSteamPrices(selectedIds,true),getDailyFanatical(selectedIds,Date.now()+60000)]);
+    const dailyIds=dailyCatalog?[...new Set(dailyCatalog.rows.map(r=>r.appid).filter(Boolean))]:[];
+    const union=[...new Set([...selectedIds,...dailyIds])];
+    if(union.length>MAX_DAILY_CATALOG_SIZE)throw Error('daily_catalog_exceeds_safe_limit');
+    // Fanatical is only an enrichment of HARF-WAY introduction history.
+    const [priceResult,fanResult] = await Promise.all([getSteamPrices(union,true),dailyCatalog?getDailyFanatical(dailyIds,Date.now()+60000):Promise.resolve({ok:false,products:{}})]);
     const checkedAt = new Date().toISOString();
     let successfulChecks = 0;
     let failedChecks = 0;
@@ -135,7 +143,7 @@ export default async function handler(req, res) {
     snapshot.generatedAt = checkedAt;
     snapshot.catalogUpdatedAt = catalog.updatedAt || null;
     let dailyStatus='updated';
-    try{snapshot.daily=prepareDaily({catalog,steamResult:priceResult,fanResult});}catch{dailyStatus='not_updated';}
+    try{snapshot.daily=prepareDaily({catalog:dailyCatalog,steamResult:priceResult,fanResult});}catch{dailyStatus='not_updated';}
 
     const saleItems = snapshotSaleItems(snapshot);
     const metadata = {
@@ -150,6 +158,8 @@ export default async function handler(req, res) {
       bootstrap: isBootstrap,
       durationMs: Date.now() - startedAt,
       dailyStatus,
+      dailyEligibleCount:dailyIds.length,
+      uniqueSteamRequests:union.length,
     };
 
     if (!dryRun) await writeSnapshot(snapshot, metadata);
