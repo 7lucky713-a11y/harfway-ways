@@ -82,10 +82,9 @@ export default async function handler(req, res) {
   if(dryRun){const fixture=proofSnapshot();return res.status(200).json({ok:true,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length});}
 
   try {
-    const [catalog, existing] = await Promise.all([
-      fetchCatalog(),
-      readSnapshot().catch(() => null),
-    ]);
+    // A failed read is not a missing row. Stop before any upstream work.
+    const existing = await readSnapshot();
+    const catalog = await fetchCatalog();
 
     const catalogRows = uniqueSteamRows(catalog.rows);
     if (!catalogRows.length) throw new Error('catalog_has_no_steam_rows');

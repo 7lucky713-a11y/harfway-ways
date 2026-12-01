@@ -57,7 +57,11 @@ export async function readSnapshot() {
 
   if (!rows.length) return null;
   const row = rows[0];
-  const snapshot = safeJson(row.body_text, emptySnapshot());
+  // Fail closed if the existing record is corrupt; never silently bootstrap.
+  let snapshot;
+  try { snapshot = typeof row.body_text === 'string' ? JSON.parse(row.body_text) : row.body_text; }
+  catch { throw Error('sale_snapshot_corrupt'); }
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || snapshot.version !== SALES_SNAPSHOT_VERSION || !snapshot.states || typeof snapshot.states !== 'object' || Array.isArray(snapshot.states)) throw Error('sale_snapshot_corrupt');
   const metadata = safeJson(row.metadata, {});
   return {
     ...emptySnapshot(),
