@@ -1,0 +1,152 @@
+---
+export const prerender = true;
+---
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="HARF-WAYで紹介したゲームの現在のSteamセール情報を検索・絞り込みできるページです。" />
+  <meta name="robots" content="noindex,nofollow" /><title>SALE WATCH 日次保存版（試験）</title>
+  <style is:global>
+    :root{color-scheme:dark;--bg:#090a0c;--panel:#111318;--panel2:#16191f;--line:#2b3038;--line2:#3b424d;--text:#f4f5f0;--muted:#8d96a3;--lime:#eaff35;--green:#77e99a;--amber:#ffd06d;--blue:#83c4ff;--pink:#f39ac5;--cyan:#7de5ff;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP",sans-serif}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text)}a{color:inherit}button,input,select{font:inherit}.app{max-width:1360px;margin:auto;padding:0 22px 72px}
+    .topbar{position:sticky;top:0;z-index:40;margin:0 -22px;padding:12px 22px;display:flex;align-items:center;justify-content:space-between;gap:18px;background:rgba(9,10,12,.94);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}.brand{font-weight:950;letter-spacing:.08em;font-size:12px}.brand small{display:block;color:var(--muted);font-size:8px;letter-spacing:.04em;margin-top:3px}.toplink{font-size:9px;font-weight:900;text-decoration:none;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;background:#15181d}
+    .intro{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;padding:42px 0 24px}.intro h1{margin:0;font-size:clamp(38px,6vw,72px);line-height:.9;letter-spacing:-.055em}.intro p{margin:0;max-width:590px;color:#b2b8c0;font-size:11px;line-height:1.8}.ey{font-size:9px;font-weight:950;letter-spacing:.15em;color:var(--lime);margin-bottom:10px}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:15px}.stat{border:1px solid var(--line);border-radius:13px;background:var(--panel);padding:13px 14px}.stat small{display:block;color:var(--muted);font-size:8px;font-weight:850}.stat b{display:block;font-size:27px;margin-top:5px;letter-spacing:-.04em}.stat.sale b{color:var(--lime)}
+    .controls{position:sticky;top:58px;z-index:30;border:1px solid var(--line);border-radius:15px;background:rgba(17,19,24,.95);backdrop-filter:blur(14px);padding:11px;margin-bottom:13px}.controlMain{display:grid;grid-template-columns:minmax(260px,1fr) repeat(3,minmax(140px,190px));gap:8px}.controlMain input,.controlMain select{width:100%;min-height:42px;border:1px solid var(--line2);border-radius:9px;background:#0d0f13;color:#fff;padding:8px 10px;font-size:10px}.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}.quick button{appearance:none;border:1px solid var(--line2);border-radius:999px;background:#13161b;color:#d9dde3;padding:7px 10px;font-size:9px;font-weight:900;cursor:pointer}.quick button.active{background:var(--lime);border-color:var(--lime);color:#090a0c}
+    .resultbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:10px 1px 14px;font-size:9px;color:var(--muted)}.resultbar b{color:#fff}.progress{display:flex;align-items:center;gap:9px;min-width:240px}.track{width:150px;height:3px;background:#242933;border-radius:999px;overflow:hidden}.track i{display:block;height:100%;width:0;background:var(--lime);transition:width .2s ease}
+    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.card{min-width:0;border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden;display:flex;flex-direction:column}.media{position:relative;aspect-ratio:16/9;background:#171a20;overflow:hidden}.media img{width:100%;height:100%;display:block;object-fit:cover}.saleBadge{position:absolute;top:10px;left:10px;display:inline-flex;align-items:center;justify-content:center;min-width:58px;padding:7px 9px;border-radius:999px;background:var(--lime);color:#0a0b0d;font-size:12px;font-weight:950;box-shadow:0 4px 18px rgba(0,0,0,.26)}
+    .cardBody{padding:0 13px 13px;display:flex;flex-direction:column;flex:1}.kv{display:grid}.kvRow{display:grid;grid-template-columns:118px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}.kvLabel{color:var(--muted);font-size:9px;font-weight:900;line-height:1.45}.kvValue{min-width:0;font-size:11px;line-height:1.55;font-weight:750;overflow-wrap:anywhere}.kvValue.game{font-size:17px;font-weight:950;line-height:1.3}.kvValue.sale{font-size:18px;font-weight:950;color:var(--lime)}.priceNow{font-size:19px;font-weight:950;margin-right:8px}.priceSource{display:inline-block;color:var(--amber);font-size:11px;font-weight:750;white-space:nowrap}.priceSource b{font-weight:950}.priceOld{font-size:9px;color:var(--muted)}
+    .links{display:flex;gap:6px;flex-wrap:wrap}.action{display:inline-flex;align-items:center;justify-content:center;min-height:31px;padding:6px 9px;border:1px solid var(--line2);border-radius:7px;background:#15181d;text-decoration:none;font-size:9px;font-weight:900}.action.store{background:var(--lime);border-color:var(--lime);color:#08090b}.action.article{color:var(--pink)}.action.playlist{color:#8de2de}.action.ways{color:var(--lime)}.action.yorimichi{color:var(--amber)}.action.scrap{color:var(--cyan);border-color:#315463}.action.fanatical{color:#ffd2b8;border-color:#8a4b2b;background:#21130d}.storeCompare{display:grid;gap:6px}.storeRow{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:#0d0f13}.storeRow.best{border-color:#8a4b2b}.storeInfo{min-width:0}.storeName{font-size:9px;font-weight:950}.storeMeta{font-size:8px;color:var(--muted);margin-top:2px}.storePrice{font-size:11px;font-weight:950;white-space:nowrap}.affiliate{font-size:8px;color:#9ba4ae;margin-top:5px}.nothing{color:#69727e;font-size:9px}
+    .cardMeta{display:flex;gap:5px;flex-wrap:wrap;padding-top:9px}.tag{border:1px solid #343a44;border-radius:999px;padding:4px 6px;color:#9ca5b1;font-size:8px}.empty{grid-column:1/-1;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:64px 20px;text-align:center;color:var(--muted);font-size:11px;line-height:1.8}.foot{margin-top:24px;padding-top:15px;border-top:1px solid var(--line);color:#717a86;font-size:9px;line-height:1.8}
+    .focusGame{margin:0 0 16px;padding:15px;border:1px solid #576933;border-radius:16px;background:linear-gradient(150deg,#151d12,#101318)}.focusGame[hidden]{display:none}.focusHead{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:13px}.focusHead strong{font-size:14px}.focusHead a{font-size:10px;text-decoration:underline;color:var(--lime)}.focusBody{max-width:470px}.focusNotice{color:#aeb9a8;font-size:10px;line-height:1.7;margin:10px 0 0}.saleBadge{white-space:nowrap}.saleBadge.isRegular{background:#27302a;color:#b5c5b1}.priceSource{margin-right:3px}
+    @media(max-width:1000px){.grid{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}.controlMain{grid-template-columns:1fr 1fr}.intro{display:block}.intro p{margin-top:18px}}
+    @media(max-width:640px){.app{padding:0 12px 48px}.topbar{margin:0 -12px;padding:10px 12px}.controls{position:relative;top:auto}.controlMain{grid-template-columns:1fr}.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.intro{padding:30px 0 18px}.intro h1{font-size:44px}.kvRow{grid-template-columns:104px minmax(0,1fr)}.resultbar{align-items:flex-start;flex-direction:column}.progress{width:100%}.track{flex:1;width:auto}}
+  </style>
+</head>
+<body><div style="background:#ffedb8;color:#333;padding:12px;text-align:center">日次保存版・合成データの試験（価格・作品情報は実際の販売情報ではありません）</div>
+<div class="app">
+  <header class="topbar"><div class="brand">HARF-WAY / SALE WATCH<small>HARF-WAY紹介済みゲームのセール比較</small></div><a class="toplink" href="https://harf-way.com/" target="_blank" rel="noopener">HARF-WAY ↗</a></header>
+  <section class="intro"><div><div class="ey">GAME SALE DATABASE</div><h1>SALE<br>WATCH</h1></div><p>WAYS・プレイリスト・紹介記事・ヨリミチ・切れ端で過去に紹介したゲームを対象に、HARF-WAYで実際に紹介した作品に限って、SteamとFanaticalの現在価格・セールを比較できます。作品名、紹介元、価格条件、割引率で絞り込んでください。</p></section>
+  <section class="stats"><div class="stat"><small>紹介ゲーム</small><b id="statTotal">—</b></div><div class="stat"><small>Steam紐付け</small><b id="statLinked">—</b></div><div class="stat sale"><small>現在セール中</small><b id="statSale">—</b></div><div class="stat"><small>500円以下</small><b id="statCheap">—</b></div></section>
+  <section id="focus" class="focusGame" hidden></section>
+  <section class="controls">
+    <div class="controlMain">
+      <input id="search" placeholder="ゲーム名 / タグ / プレイリスト名で検索" />
+      <select id="source"><option value="all">紹介元：すべて</option><option value="scrap">切れ端</option><option value="article">記事</option><option value="playlist">プレイリスト</option><option value="ways">WAYS</option><option value="yorimichi">ヨリミチ</option></select>
+      <select id="filter"><option value="all">価格条件：すべて</option><option value="under500">500円以下</option><option value="half">50%以上OFF</option><option value="deep">70%以上OFF</option></select>
+      <select id="sort"><option value="discount">割引率が高い順</option><option value="price">価格が安い順</option><option value="title">ゲーム名順</option></select>
+    </div>
+    <div class="quick"><button class="active" data-quick="all">すべて</button><button data-quick="under500">500円以下</button><button data-quick="half">50%以上OFF</button><button data-quick="scrap">切れ端</button><button data-quick="article">記事あり</button><button data-quick="playlist">プレイリスト</button></div>
+  </section>
+  <div class="resultbar"><div><b id="resultCount">0件</b> を表示</div><div class="progress"><span id="progressText">準備中…</span><div class="track"><i id="progressBar"></i></div></div></div>
+  <main id="grid" class="grid"><div class="empty">セール情報を読み込んでいます…</div></main>
+  <div class="foot">Steam価格はSteamストア、Fanatical価格はFanatical公式カタログの日本向け情報をもとに表示しています。最安値は価格が取得できて購入可能なストアの範囲で比較しています。クーポン適用後の価格はコード入力が必要です。価格・在庫は変動するため、購入前に各ストアで最終価格をご確認ください。Fanaticalの取扱作品がHARF-WAYの紹介作品として自動追加されることはありません。Fanaticalへのリンクにはアフィリエイトリンクを含みます。</div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let catalog=[],games=[],totalPrice=0,donePrice=0,priceErrors=0,fanDone=0,fanErrors=0,loading=true,catalogLoaded=false,catalogError=false,catalogSummary={};
+const sourceLabel={scrap:'切れ端',article:'記事',playlist:'PLAYLIST',ways:'WAYS',yorimichi:'ヨリミチ'};
+const ANALYTICS_PAGE='sale-watch',ANALYTICS_SOURCE='sale-watch';
+const deepParams=new URLSearchParams(location.search);
+const rawDeepAppid=String(deepParams.get('appid')||deepParams.get('steam')||'');
+const requestedAppid=/^\d{1,12}$/.test(rawDeepAppid)?rawDeepAppid:'';
+const entryFrom=String(deepParams.get('from')||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,40);
+function getSessionId(){
+  const key='hw_sale_watch_session_v1';
+  try{let id=sessionStorage.getItem(key);if(!id){id=globalThis.crypto?.randomUUID?.()||`sw-${Date.now()}-${Math.random().toString(36).slice(2)}`;sessionStorage.setItem(key,id)}return id}catch{return `sw-${Date.now()}-${Math.random().toString(36).slice(2)}`}
+}
+const analyticsSession=getSessionId();
+const analyticsDevice=()=>matchMedia('(max-width: 700px)').matches?'mobile':'desktop';
+function track(){} // no measurement in test fixture
+function chunks(a,n){const out=[];for(let i=0;i<a.length;i+=n)out.push(a.slice(i,i+n));return out}
+async function pool(items,limit,fn){let next=0;async function worker(){while(next<items.length){const i=next++;await fn(items[i],i)}}await Promise.all(Array.from({length:Math.min(limit,items.length)},worker))}
+// Fanatical is enrichment only: HARF-WAY editorial/publication history defines the universe.
+const PUBLIC_HARFWAY_SOURCES=new Set(['ways','playback','playlist','yorimichi','scrap','scraps','scrapbook','article']);
+function isHarfwayIntroduced(row){
+  return Boolean(row?.articleUrl) ||
+    (Array.isArray(row?.playlists)&&row.playlists.length>0) ||
+    (Array.isArray(row?.sources)&&row.sources.some(source=>PUBLIC_HARFWAY_SOURCES.has(String(source||'').toLowerCase())));
+}
+function mergeCandidate(map,row){
+  if(!row.appid)return;const id=String(row.appid),prev=map.get(id);
+  if(!prev){map.set(id,{...row,appid:id,sources:[...new Set(row.sources||[])],tags:[...new Set(row.tags||[])],playlists:[...new Set(row.playlists||[])]});return}
+  prev.sources=[...new Set([...(prev.sources||[]),...(row.sources||[])])];prev.tags=[...new Set([...(prev.tags||[]),...(row.tags||[])])];prev.playlists=[...new Set([...(prev.playlists||[]),...(row.playlists||[])])];
+  if(!prev.articleUrl&&row.articleUrl)prev.articleUrl=row.articleUrl;if(!prev.scrapUrl&&row.scrapUrl)prev.scrapUrl=row.scrapUrl;if(!prev.thumbnail&&row.thumbnail)prev.thumbnail=row.thumbnail;if(!prev.category&&row.category)prev.category=row.category;if(!prev.steamUrl&&row.steamUrl)prev.steamUrl=row.steamUrl;
+}
+function fanOf(r){return r.fanatical||null}
+function numberOrNull(v){if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isFinite(n)?n:null}
+function money(v){const n=numberOrNull(v);return n===null?'':('¥'+n.toLocaleString('ja-JP',{maximumFractionDigits:2}))}
+function steamAvailable(r){const p=r.price,n=numberOrNull(p?.finalYen);return Boolean(p?.ok&&p.priceAvailable&&p.currency==='JPY'&&n!==null&&n>=0)}
+function fanAvailable(r){
+  const f=fanOf(r),n=numberOrNull(f?.price),until=f?.validUntil?Date.parse(f.validUntil):NaN;
+  return Boolean(f?.ok&&f.inStock!==false&&f.currency==='JPY'&&f.affiliateUrl&&n!==null&&n>=0&&(!Number.isFinite(until)||until>Date.now()));
+}
+function bestPrice(r){const vals=[steamAvailable(r)?numberOrNull(r.price.finalYen):null,fanAvailable(r)?numberOrNull(fanOf(r).price):null].filter(v=>v!==null);return vals.length?Math.min(...vals):null}
+function bestDiscount(r){return Math.max(steamAvailable(r)&&r.price?.onSale?Number(r.price.discountPercent||0):0,fanAvailable(r)&&fanOf(r)?.onSale?Number(fanOf(r).discountPercent||0):0)}
+function anySale(r){return Boolean(steamAvailable(r)&&r.price?.onSale)||Boolean(fanAvailable(r)&&fanOf(r)?.onSale)}
+function saleGames(){return games.filter(anySale)}
+function imageOf(r){return 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22180%22%3E%3Crect width=%22320%22 height=%22180%22 fill=%22%23222%22/%3E%3C/svg%3E'}
+function steamUrl(r){return r.steamUrl||`https://store.steampowered.com/app/${r.appid}/`}
+function playlistUrl(v){const m=String(v||'').match(/(\d+)/);return m?`https://harf-way.com/weekly/digames_playlist/vo${Number(m[1])}/`:''}
+function contentLinks(r){
+  const links=[];
+  if(r.scrapUrl&&(r.sources||[]).includes('scrap'))links.push({label:'切れ端',url:r.scrapUrl,kind:'scrap'});
+  if(r.articleUrl)links.push({label:'紹介記事',url:r.articleUrl,kind:'article'});
+  for(const v of r.playlists||[]){const url=playlistUrl(v);if(url)links.push({label:`PLAYLIST ${String(v).replace(/^vol/i,'VOL.')}`,url,kind:'playlist'})}
+  if((r.sources||[]).includes('ways'))links.push({label:'WAYS',url:'https://harfway-playback.vercel.app/',kind:'ways'});
+  if((r.sources||[]).includes('yorimichi'))links.push({label:'ヨリミチ',url:'https://harf-way.com/yorimichi/',kind:'yorimichi'});
+  const seen=new Set();return links.filter(x=>{const k=x.label+'|'+x.url;if(seen.has(k))return false;seen.add(k);return true})
+}
+function filtered(){
+  const q=$('#search').value.trim().toLowerCase(),source=$('#source').value,f=$('#filter').value,s=$('#sort').value;
+  const out=saleGames().filter(r=>{const price=bestPrice(r),discount=bestDiscount(r);if(source!=='all'&&!(r.sources||[]).includes(source))return false;if(f==='under500'&&!(Number.isFinite(price)&&price<=500))return false;if(f==='half'&&discount<50)return false;if(f==='deep'&&discount<70)return false;if(q&&!([r.title,r.category,...(r.tags||[]),...(r.playlists||[]),...(r.sources||[])].join(' ').toLowerCase().includes(q)))return false;return true});
+  out.sort((a,b)=>{if(s==='price')return Number(bestPrice(a)??Infinity)-Number(bestPrice(b)??Infinity);if(s==='title')return String(a.title||'').localeCompare(String(b.title||''),'ja');return bestDiscount(b)-bestDiscount(a)||Number(bestPrice(a)??Infinity)-Number(bestPrice(b)??Infinity)});return out
+}
+function filterSnapshot(via){return {via,source_filter:$('#source').value,price_filter:$('#filter').value,sort:$('#sort').value,result_count:filtered().length}}
+function renderStats(){const s=saleGames();$('#statTotal').textContent=catalog.length.toLocaleString('ja-JP');$('#statLinked').textContent=games.length.toLocaleString('ja-JP');$('#statSale').textContent=s.length.toLocaleString('ja-JP');$('#statCheap').textContent=s.filter(r=>Number.isFinite(bestPrice(r))&&bestPrice(r)<=500).length.toLocaleString('ja-JP')}
+function progress(){const total=Math.max(1,totalPrice*2),done=donePrice+fanDone,pct=Math.round(done/total*100);$('#progressBar').style.width=(loading?Math.min(99,pct):100)+'%';$('#progressText').textContent=loading?`価格確認 Steam ${donePrice}/${totalPrice} / Fanatical ${fanDone}/${totalPrice}`:`更新完了${priceErrors||fanErrors?` / 取得エラー ${priceErrors+fanErrors}`:''}`}
+function card(r){
+  const p=r.price||{},f=fanOf(r),hw=contentLinks(r),tags=(r.tags||[]).slice(0,4),title=r.title||p.steamName||f?.name||'タイトルなし';
+  const hwHtml=hw.length?hw.map(x=>`<a class="action ${esc(x.kind)}" data-track="content_click" data-kind="${esc(x.kind)}" data-game-id="${esc(r.appid)}" data-title="${esc(title)}" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)} ↗</a>`).join(''):'<span class="nothing">関連リンクなし</span>';
+  const steamPrice=steamAvailable(r)?numberOrNull(p.finalYen):null;
+  const fanReady=fanAvailable(r),fanPrice=fanReady?numberOrNull(f.price):null;
+  const fanBest=fanReady&&steamPrice!==null&&fanPrice<steamPrice;
+  const fanReference=fanReady&&steamPrice===null;
+  const steamMeta=steamPrice!==null?esc(p.finalFormatted||money(steamPrice))+(p.onSale?' / -'+Number(p.discountPercent||0)+'%':''):'価格未取得';
+  const fanMeta=f?.inStock===false?'在庫なし':fanReady?money(fanPrice)+(f.onSale?' / -'+Number(f.discountPercent||0)+'%':'')+(f.priceRequiresCoupon?' / クーポン適用後（コード: '+esc(f.couponCode)+'）':''):'価格を確認できません';
+  const storeRows=[
+    `<div class="storeRow"><div class="storeInfo"><div class="storeName">Steam</div><div class="storeMeta">${steamMeta}</div></div><a class="action store" data-track="store_click" data-kind="steam" data-game-id="${esc(r.appid)}" data-title="${esc(title)}" href="${esc(steamUrl(r))}" target="_blank" rel="noopener">Steam ↗</a></div>`,
+    fanReady?`<div class="storeRow ${fanBest?'best':''}"><div class="storeInfo"><div class="storeName">Fanatical${fanBest?' / 安い':''}</div><div class="storeMeta">${fanMeta}</div></div><a class="action fanatical" data-track="store_click" data-kind="fanatical" data-game-id="${esc(r.appid)}" data-title="${esc(title)}" href="${esc(f.affiliateUrl)}" target="_blank" rel="sponsored noopener">購入 ↗</a></div>`:'',
+    f?.inStock===false?'<div class="storeRow"><div class="storeInfo"><div class="storeName">Fanatical</div><div class="storeMeta">在庫なし</div></div></div>':''
+  ].filter(Boolean).join('');
+  return `<article class="card" data-game-id="${esc(r.appid)}"><div class="media"><img src="${esc(imageOf(r))}" alt="${esc(title)}" loading="lazy" onerror="this.style.opacity='.18'"><div class="saleBadge${bestDiscount(r)>0?"":" isRegular"}">${bestDiscount(r)>0?"-"+bestDiscount(r)+"%":"通常価格"}</div></div><div class="cardBody"><div class="kv"><div class="kvRow"><div class="kvLabel">ゲーム名</div><div class="kvValue game">${esc(title)}</div></div><div class="kvRow"><div class="kvLabel">最大セール率</div><div class="kvValue sale">${bestDiscount(r)>0?"-"+bestDiscount(r)+"%":"セール対象外"}</div></div><div class="kvRow"><div class="kvLabel">最安値</div><div class="kvValue"><span class="priceNow">${money(bestPrice(r))||"価格未取得"}</span>${fanBest?'<span class="priceSource">（<b>Fanatical</b>）</span>':fanReference?'<span class="priceSource">（Fanatical参考価格）</span>':''}</div></div><div class="kvRow"><div class="kvLabel">ストア比較</div><div class="kvValue"><div class="storeCompare">${storeRows}</div>${fanReady?'<div class="affiliate">※Fanaticalへのリンクはアフィリエイトリンクです。</div>':''}</div></div><div class="kvRow"><div class="kvLabel">HARF-WAYコンテンツ</div><div class="kvValue links">${hwHtml}<a class="action" data-track="price_link_click" data-kind="sale-watch" data-game-id="${esc(r.appid)}" data-title="${esc(title)}" href="/sale-daily-proof?appid=${esc(r.appid)}">この作品の価格リンク ↗</a></div></div></div>${tags.length?`<div class="cardMeta">${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`:''}</div></article>`
+}
+function renderFocus(){
+  const box=$('#focus');if(!requestedAppid){box.hidden=true;return}box.hidden=false;
+  const heading='<div class="focusHead"><strong>このゲームの現在価格</strong><a href="/sale-daily-proof">全セール一覧を見る ↗</a></div>';
+  const game=games.find(x=>x.appid===requestedAppid);
+  if(!game){box.innerHTML=heading+'<p class="focusNotice">'+(catalogError?'現在、作品情報を取得できません。':catalogLoaded?'このSteam IDの作品はHARF-WAYの公開紹介履歴にありません。':'紹介履歴を確認しています…')+'</p>';return}
+  box.innerHTML=heading+'<div class="focusBody">'+card(game)+'</div><p class="focusNotice">セール期間外でも、取得できた現在価格を表示しています。最終的な価格・クーポン適用・在庫は購入先でご確認ください。</p>';
+}
+function render(){renderFocus();renderStats();progress();const out=filtered();$('#resultCount').textContent=`${out.length}件`;if(!out.length){$('#grid').innerHTML=`<div class="empty">${loading?'セール作品を確認しています…':'条件に合うセール作品はありません。'}</div>`;return}$('#grid').innerHTML=out.map(card).join('')}
+function syncQuick(){document.querySelectorAll('[data-quick]').forEach(b=>b.classList.remove('active'));const source=$('#source').value,f=$('#filter').value;let key='all';if(f==='under500')key='under500';else if(f==='half')key='half';else if(source==='scrap')key='scrap';else if(source==='article')key='article';else if(source==='playlist')key='playlist';document.querySelector(`[data-quick="${key}"]`)?.classList.add('active')}
+async function load(){
+ try{const res=await fetch('/api/sales-snapshot-public?view=daily-proof'),j=await res.json();if(!res.ok||!j.ok||j.preview!==true||j.schema!=='sale-watch-daily-v1')throw Error('snapshot');
+ catalog=j.rows.filter(isHarfwayIntroduced);const map=new Map();catalog.forEach(r=>mergeCandidate(map,r));games=[...map.values()];for(const g of games){g.price=j.prices[g.appid]||null;g.fanatical=j.products[g.appid]||null}
+ catalogLoaded=true;totalPrice=games.length;donePrice=fanDone=games.length;loading=false;render();$('#progressText').textContent='試験データ / 日次保存版 '+new Date(j.updatedAt).toLocaleString('ja-JP');
+ }catch{loading=false;catalogError=true;renderFocus();$('#progressText').textContent='試験用保存版を取得できません';$('#grid').innerHTML='<div class="empty">保存版を読み込めませんでした。ライブ取得は行いません。</div>'}
+}
+let searchTimer=null,lastSearch='';
+$('#search').addEventListener('input',()=>{syncQuick();render();clearTimeout(searchTimer);searchTimer=setTimeout(()=>{const query=$('#search').value.trim();if(query===lastSearch)return;if(!query&& !lastSearch)return;lastSearch=query;track('search',{metadata:{query:query.slice(0,80),result_count:filtered().length}})},800)});
+['source','filter','sort'].forEach(id=>$('#'+id).addEventListener('change',()=>{syncQuick();render();track('filter_change',{metadata:filterSnapshot(id)})}));
+document.querySelectorAll('[data-quick]').forEach(btn=>btn.addEventListener('click',()=>{const q=btn.dataset.quick;$('#source').value='all';$('#filter').value='all';if(q==='under500')$('#filter').value='under500';if(q==='half')$('#filter').value='half';if(q==='scrap')$('#source').value='scrap';if(q==='article')$('#source').value='article';if(q==='playlist')$('#source').value='playlist';syncQuick();render();track('filter_change',{metadata:filterSnapshot(`quick:${q}`)})}));
+document.addEventListener('click',event=>{const link=event.target.closest('a[data-track]');if(!link)return;const kind=link.dataset.kind||'';track(link.dataset.track,{gameId:link.dataset.gameId||null,source:kind||ANALYTICS_SOURCE,metadata:{title:link.dataset.title||'',kind,href:link.href,source_filter:$('#source').value,price_filter:$('#filter').value,sort:$('#sort').value,entry_from:entryFrom,requested_appid:requestedAppid}})});
+document.addEventListener('click',event=>{const link=event.target.closest('a');if(link&&link.origin!==location.origin)event.preventDefault();},true);
+track('page_view',{metadata:{path:location.pathname,referrer:document.referrer||'',title:document.title,requested_appid:requestedAppid,entry_from:entryFrom}});
+load();
+</script>
+</body>
+</html>
