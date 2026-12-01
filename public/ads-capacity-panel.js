@@ -87,8 +87,13 @@
     }
   }
 
+  let loading=false;
   async function load() {
+    if(loading)return;
     const root = document.getElementById(PANEL_ID);
+    if(!root)return;
+    loading=true;
+    const button=root.querySelector('[data-cap-refresh]');if(button)button.disabled=true;
     try {
       const response = await fetch('/api/ads-capacity', { cache: 'no-store' });
       const data = await response.json();
@@ -113,6 +118,9 @@
       recalc();
     } catch (error) {
       root.innerHTML = `<div class="cap-head"><div><div class="label">PACING & INVENTORY</div><h2>広告在庫・公平配信</h2></div></div><div class="cap-error">在庫データを読み込めませんでした。Preview環境の ADS_DATABASE_URL と広告DB接続を確認してください。<br><small>${esc(error.message)}</small></div>`;
+    } finally {
+      loading=false;
+      const button=document.createElement('button');button.type='button';button.className='btn';button.dataset.capRefresh='1';button.textContent='広告在庫を取得・更新';button.addEventListener('click',load);root.appendChild(button);
     }
   }
 
@@ -123,10 +131,10 @@
     const performance = document.getElementById('performance-badge')?.closest('.card.full');
     const root = document.createElement('section');
     root.id = PANEL_ID;
-    root.innerHTML = '<div class="cap-head"><div><div class="label">PACING & INVENTORY</div><h2>広告在庫・公平配信</h2><p>読み込み中…</p></div></div>';
+    root.innerHTML = '<div class="cap-head"><div><div class="label">PACING & INVENTORY</div><h2>広告在庫・公平配信</h2><p>必要なときだけ在庫データを取得します。</p></div></div>';
     if (performance?.nextSibling) grid.insertBefore(root, performance.nextSibling);
     else grid.appendChild(root);
-    load();
+    const button=document.createElement('button');button.type='button';button.className='btn';button.dataset.capRefresh='1';button.textContent='広告在庫を取得・更新';button.addEventListener('click',load);root.appendChild(button);
   }
 
   addStyles();

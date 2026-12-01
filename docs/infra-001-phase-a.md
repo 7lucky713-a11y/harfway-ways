@@ -1,0 +1,4 @@
+# INFRA-001 Phase A — existing design request reduction
+2026-12-01 JST
+Base 1ecce6182e33977dc7d6ba004bfc035337edc2b4
+Scope: four existing frontend files only. Analytics manual fetch, one response shared by supplemental display event; Control Center separate explicit health and analytics buttons; ads capacity panel manual refresh. No change to event accounting, database, cron, price APIs, R2 or environment settings. Existing API payloads unchanged. S2 R2 trial deferred by user. Preview only, production requires approval. Verify no requests on load, one per click, concurrent click guards, rendering, errors, and old data labels. Remaining: public sales/catalog/price fetches, WAYS pricing and metadata, other automatic requests. These changes reduce management traffic only; actual savings unknown.

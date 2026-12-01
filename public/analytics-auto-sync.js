@@ -2,7 +2,6 @@
   const $=s=>document.querySelector(s);
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const n=v=>Number(v||0).toLocaleString('ja-JP');
-  let running=false;
 
   function serviceCard(key,s){
     const name=String(s?.label||key||'').toUpperCase();
@@ -66,16 +65,9 @@
       </div>`;
   }
 
-  async function refresh(){
-    if(running)return;
-    running=true;
+  function renderShared(d){
+    if(!d?.ok)return;
     try{
-      const days=$('#days')?.value||'7';
-      const key=$('#key')?.value?.trim()||'';
-      const headers=key?{'x-showcase-admin-key':key}:{};
-      const r=await fetch(`/api/harfway-analytics?days=${encodeURIComponent(days)}`,{cache:'no-store',headers});
-      const d=await r.json();
-      if(!r.ok||!d?.ok)return;
       const entries=Object.entries(d.services||{});
       const root=$('#services');
       if(root){
@@ -102,12 +94,8 @@
     }catch(error){
       console.warn('[analytics-auto-sync]',error);
       window.HW_ANALYTICS_AUTO_SYNC={ok:false,error:String(error?.message||error)};
-    }finally{running=false}
+    }
   }
 
-  window.addEventListener('DOMContentLoaded',()=>{
-    setTimeout(refresh,500);
-    $('#load')?.addEventListener('click',()=>setTimeout(refresh,350));
-    $('#days')?.addEventListener('change',()=>setTimeout(refresh,350));
-  });
+  window.addEventListener('hw:analytics-loaded',event=>renderShared(event.detail));
 })();
