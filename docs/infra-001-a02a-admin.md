@@ -1,0 +1,3 @@
+# INFRA-001 A02a admin-only candidate
+Base a093781a2edf564d0322c44967cc86dfd96b4cd7
+Production reader and cron untouched. Admin initial request zero; catalog button loads only catalog; price refresh explicit; article resolution does not fetch all prices; concurrent action guard. Price check is local admin display, not publication. Six mock checks passed. Actual catalog counts from one read-only production SQL: 471 active core games, 435 Steam-linked core games, snapshot v1 435 states as of 2026-11-30T21:09:15.058Z; article links published 0, reviewed 179. Reviewed means salvage status done (archive-save.js); actual public URL eligibility remains to verify. A02 integration held, no wholesale migration. No new infrastructure or live price API calls.
