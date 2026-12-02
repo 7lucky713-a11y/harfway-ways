@@ -1,3 +1,5 @@
+import {commitSaleRelevantEdit} from './_sale-manual-reconcile.js';
+import {buildArchiveCreateQueries} from '../lib/archive-create-queries.js';
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
@@ -102,25 +104,10 @@ export default async function handler(req,res){
     const idHit=await sql`SELECT id FROM core.games WHERE id=${gameId} LIMIT 1`;
     if(idHit[0])gameId=`${gameId}-${shortHash(Date.now())}`;
 
-    const rows=await sql`
-      INSERT INTO core.games (id,title,description,store_url,article_url,category,status,source_of_truth,updated_at)
-      VALUES (${gameId},${title},'',${storeUrl},${articleUrl},'','active','archive-salvager',now())
-      RETURNING id,title,store_url,article_url,category,status,source_of_truth,created_at,updated_at
-    `;
-
-    for(const link of links){
-      await sql`
-        INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
-        VALUES (
-          ${link.service},${link.externalId},${gameId},${link.url},
-          ${JSON.stringify({source:'archive-salvager',label:link.label,name:link.name||'',primary:!!link.primary})}::jsonb,now()
-        )
-        ON CONFLICT (service,external_id) DO UPDATE SET
-          game_id=EXCLUDED.game_id,external_url=EXCLUDED.external_url,metadata=EXCLUDED.metadata,updated_at=now()
-      `;
-    }
-
-    return res.status(200).json({ok:true,created:true,game:rows[0],steamAppId:steam?.externalId||null,links,writeMode:config.mode});
+    const queries=buildArchiveCreateQueries(sql,{gameId,title,storeUrl,articleUrl,links});
+    const {mutationRows:rows=[],...saleWatch}=await commitSaleRelevantEdit(sql,queries,[gameId],config.production,{captureLast:true});
+    if(rows.length!==1)throw Error('archive_create_result_missing');
+    return res.status(200).json({ok:true,created:true,game:rows[0],steamAppId:steam?.externalId||null,links,writeMode:config.mode,saleWatch});
   }catch(error){
     console.error('[archive-create-game]',error);
     return res.status(500).json({ok:false,error:'archive_create_game_failed'});
