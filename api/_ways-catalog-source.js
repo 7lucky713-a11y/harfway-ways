@@ -8,7 +8,7 @@ export function decodeWaysSources(row){
  return {editorGames:row.editorGames,coreGames:row.coreGames,definitions:row.definitions,complete:{editor:true,core:true,labels:true}};
 }
 export async function readWaysCatalogSources(sql=getSql()){
- const rows=await sql\`
+ const rows=await sql`
  WITH editor AS (SELECT theme_json->'games' AS games FROM public.showcases WHERE id='_manager_preview_state' LIMIT 2),
  core_rows AS (
  SELECT c.id,c.title,c.description,c.store_url AS "storeUrl",c.article_url AS "articleUrl",c.category,c.tags,
@@ -22,7 +22,7 @@ export async function readWaysCatalogSources(sql=getSql()){
  SELECT (SELECT count(*)::int FROM editor) AS "editorCount",(SELECT games FROM editor LIMIT 1) AS "editorGames",
  COALESCE((SELECT jsonb_agg(to_jsonb(c)) FROM core_rows c),'[]'::jsonb) AS "coreGames",
  COALESCE((SELECT jsonb_agg(to_jsonb(l)) FROM label_rows l),'[]'::jsonb) AS definitions
- \`;
+ `;
  if(rows.length!==1)throw Error('ways_update_source_incomplete');
  return decodeWaysSources(rows[0]);
 }
