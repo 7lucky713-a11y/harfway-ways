@@ -42,6 +42,8 @@ export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({ok:false,error:'method_not_allowed'});
  if(process.env.VERCEL_ENV!=='production')return res.status(409).json({ok:false,error:'preview_no_live_events'});
  if(!authorized(req))return res.status(401).json({ok:false,error:'unauthorized_event'});
+ // External editor owner does not yet acquire the R2 publication lock before source save.
+ if(process.env.SALE_PUBLICATION_ENABLED==='1'||process.env.SALE_PUBLICATION_WRITER_ENABLED==='1')return res.status(503).json({ok:false,error:'editor_publication_release_gate_pending'});
  const revision=String(req.body?.revision||'');
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(revision))return res.status(400).json({ok:false,error:'event_revision_invalid'});
  try{
@@ -58,7 +60,7 @@ export default async function handler(req,res){
      const result=await executeManualDelta({daily,changes,fetchSteam:ids=>getSteamPrices(ids,true,deadline),fetchFan:ids=>getDailyFanatical(ids,deadline)});
      daily=result.daily;priceRequests=result.fetchIds.length;steamMissing=result.steamMissing.length;
    }
-   await saveManualDaily(previous,daily,previous.metadata.manualRevision,{clearWays:true});
+   await saveManualDaily(previous,daily,previous.metadata.manualRevision,{clearWays:true,eventRevision:revision});
    return res.status(200).json({ok:true,status:'updated',changed:plan.affected.length,priceRequests,steamMissing});
  }catch(e){
    console.warn('[ways-editor-sale-event]',String(e?.message||'event_failed'));

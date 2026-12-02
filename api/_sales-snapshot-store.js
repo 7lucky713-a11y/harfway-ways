@@ -1,3 +1,4 @@
+import {editorRevisionGuard} from '../lib/sale-editor-revision-guard.js';
 import { neon } from '@neondatabase/serverless';
 
 export const SALES_SNAPSHOT_ID = 'runtime-sale-watch-live-v1';
@@ -91,6 +92,8 @@ export async function claimDailyAttempt(previous, day, startedAt) {
       AND body_text = ${previous[READ_BODY]}
       AND COALESCE(metadata->>'dailyAttemptDay', '') < ${day}
       AND COALESCE(metadata->>'manualRevision','') = ${previous.metadata?.manualRevision||''}
+      AND COALESCE(metadata->>'waysStateRevision','') = ${previous.metadata?.waysStateRevision||''}
+      AND COALESCE(metadata->>'waysEventClaimRevision','') = ${previous.metadata?.waysEventClaimRevision||''}
     RETURNING id
   `;
   return rows.length === 1;
@@ -156,6 +159,7 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
       AND metadata->>'dailyAttemptDay' = ${metadata.dailyAttemptDay || ''}
       AND metadata->>'dailyAttemptStartedAt' = ${metadata.dailyAttemptStartedAt || ''}
       AND COALESCE(metadata->>'manualRevision','') = ${previous.metadata?.manualRevision||''}
+      AND COALESCE(metadata->>'waysStateRevision','') = ${previous.metadata?.waysStateRevision||''}
       AND COALESCE(metadata->>'waysEventClaimRevision','') = ${previous.metadata?.waysEventClaimRevision||''}
     RETURNING id
   `;
@@ -216,7 +220,8 @@ export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null,wayId=
 
 // Preserve daily generation time, legacy state, and daily-attempt reservation.
 // Match both the exact body and the mutation revision; no automatic retry.
-export async function saveManualDaily(previous,daily,revision,{clearWays=false,publication=null}={}) {
+export async function saveManualDaily(previous,daily,revision,{clearWays=false,publication=null,eventRevision=null}={}) {
+  const editorGuard=editorRevisionGuard(previous?.metadata,clearWays,eventRevision);
   if(publication!==null&&(publication.revision!==revision||!['manual','editor'].includes(publication.kind)))throw Error('manual_publication_stamp_invalid');
   if (!previous||typeof previous[READ_BODY]!=='string'||!revision||previous.metadata?.manualRevision!==revision)throw Error('manual_delta_precondition');
   const sql=getSql();
@@ -230,6 +235,8 @@ export async function saveManualDaily(previous,daily,revision,{clearWays=false,p
       AND body_text=${previous[READ_BODY]} AND metadata->>'manualRevision'=${revision}
       AND COALESCE(metadata->>'dailyAttemptDay','')=${previous.metadata?.dailyAttemptDay||''}
       AND COALESCE(metadata->>'dailyAttemptStartedAt','')=${previous.metadata?.dailyAttemptStartedAt||''}
+      AND COALESCE(metadata->>'waysStateRevision','')=${editorGuard.state}
+      AND COALESCE(metadata->>'waysEventClaimRevision','')=${editorGuard.claim}
       AND (${clearWays}::boolean OR jsonb_array_length(COALESCE(metadata->'waysDirtyIds','[]'::jsonb))=0)
     RETURNING id
   `;
@@ -243,6 +250,8 @@ export function guardDailyWaysQuery(sql,previous,day,startedAt) {
       AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
       AND body_text=${previous[READ_BODY]}
       AND COALESCE(metadata->>'manualRevision','')=${previous.metadata?.manualRevision||''}
+      AND COALESCE(metadata->>'waysStateRevision','')=${previous.metadata?.waysStateRevision||''}
+      AND COALESCE(metadata->>'waysEventClaimRevision','')=${previous.metadata?.waysEventClaimRevision||''}
       AND metadata->>'dailyAttemptDay'=${day} AND metadata->>'dailyAttemptStartedAt'=${startedAt}
   ) THEN 1 ELSE 0 END AS daily_ways_guard`;
 }
