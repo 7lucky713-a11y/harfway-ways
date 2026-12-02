@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 const raw = await readFile(resolve(process.cwd(), 'snapshot/index.html'), 'utf8');
 const source = raw
-  .replaceAll('https://harfway-playback.vercel.app/api/games', '/api/games-live')
-  .replace(/const API\s*=\s*['"]\/api\/games['"]\s*;/g, "const API='/api/games-live';")
+  .replaceAll('https://harfway-playback.vercel.app/api/games', '/api/games-live?includeLabels=1')
+  .replace(/const API\s*=\s*['"]\/api\/games['"]\s*;/g, "const API='/api/games-live?includeLabels=1';")
   .replace(
     "let items=[],filtered=[],selected=0,muted=true,userPaused=false,activeTag='',mobileMuted=true,orientationOverride='auto';",
     "let activeContentType=new URLSearchParams(location.search).get('view')==='tip'?'tip':'discover';let items=[],filtered=[],selected=0,muted=false,userPaused=false,activeTag='',mobileMuted=false,orientationOverride='auto';"
@@ -38,6 +38,8 @@ const source = raw
   )
   .replaceAll("const list=activeTag?filtered:items", "const list=filtered")
   .replace("filtered=items.slice();boot()", "filtered=typeItems();boot()")
+  .replace("fetch(API,{cache:'no-store'}).then(r=>r.json()).then(d=>{items=", "window.__WAYS_GAMES_LOAD=fetch(API,{cache:'no-store'}).then(r=>r.json()).then(d=>{items=")
+  .replace("filtered=typeItems();boot()}).catch", "filtered=typeItems();boot();return d}).catch")
   ;
 if (/const API\s*=\s*['"]\/api\/games['"]\s*;/.test(source)) {
   throw new Error('Legacy /api/games binding remains in WAYS frontend');

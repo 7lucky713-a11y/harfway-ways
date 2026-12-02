@@ -46,28 +46,8 @@ async function loadDefinitions() {
   }
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
-
-  try {
-    const key = process.env.WAYS_EDITOR_ADMIN_KEY;
-    if (!key) throw new Error('WAYS_EDITOR_ADMIN_KEY_missing');
-
-    const [response, definitions] = await Promise.all([
-      fetch(`${EDITOR_URL}/api/proxy?target=state`, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: { accept: 'application/json', 'x-showcase-admin-key': key }
-      }),
-      loadDefinitions()
-    ]);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(`editor_state_${response.status}`);
-
+export function buildLabelCatalog(games,definitions){
     const definitionByKey = new Map(definitions.map(item => [item.key, item]));
-    const games = Array.isArray(data?.state?.games) ? data.state.games : [];
     const rawAssignments = {};
     const counts = new Map();
     const order = [];
@@ -100,7 +80,35 @@ export default async function handler(req, res) {
       rawLabels.map(rawKey => displayByKey.get(rawKey) || rawKey)
     ]));
 
-    return res.status(200).json({ ok: true, labels, assignments, count: labels.length });
+
+    return {ok:true,labels,assignments,count:labels.length};
+}
+export async function loadLabelCatalog(games){
+  return buildLabelCatalog(games,await loadDefinitions());
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
+
+  try {
+    const key = process.env.WAYS_EDITOR_ADMIN_KEY;
+    if (!key) throw new Error('WAYS_EDITOR_ADMIN_KEY_missing');
+
+    const [response, definitions] = await Promise.all([
+      fetch(`${EDITOR_URL}/api/proxy?target=state`, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { accept: 'application/json', 'x-showcase-admin-key': key }
+      }),
+      loadDefinitions()
+    ]);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`editor_state_${response.status}`);
+
+    const games = Array.isArray(data?.state?.games) ? data.state.games : [];
+    return res.status(200).json(buildLabelCatalog(games,definitions));
   } catch (error) {
     console.error('[ways-labels]', error);
     return res.status(503).json({ ok: false, error: 'labels_unavailable' });
