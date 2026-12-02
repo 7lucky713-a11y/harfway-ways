@@ -216,7 +216,8 @@ export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null,wayId=
 
 // Preserve daily generation time, legacy state, and daily-attempt reservation.
 // Match both the exact body and the mutation revision; no automatic retry.
-export async function saveManualDaily(previous,daily,revision,{clearWays=false}={}) {
+export async function saveManualDaily(previous,daily,revision,{clearWays=false,publication=null}={}) {
+  if(publication!==null&&(publication.revision!==revision||!['manual','editor'].includes(publication.kind)))throw Error('manual_publication_stamp_invalid');
   if (!previous||typeof previous[READ_BODY]!=='string'||!revision||previous.metadata?.manualRevision!==revision)throw Error('manual_delta_precondition');
   const sql=getSql();
   const rows=await sql`
@@ -224,6 +225,7 @@ export async function saveManualDaily(previous,daily,revision,{clearWays=false}=
       body_text=jsonb_set(body_text::jsonb,'{daily}',${JSON.stringify(daily)}::jsonb,false)::text,
       metadata=metadata || jsonb_build_object('manualDirtyIds','[]'::jsonb,'manualDeltaUpdatedAt',now()::text)
         || CASE WHEN ${clearWays}::boolean THEN jsonb_build_object('waysDirtyIds','[]'::jsonb) ELSE '{}'::jsonb END
+        || CASE WHEN ${publication!==null}::boolean THEN jsonb_build_object('publicationRevision',${publication?.revision||''}::text,'publicationKind',${publication?.kind||''}::text) ELSE '{}'::jsonb END
     WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
       AND body_text=${previous[READ_BODY]} AND metadata->>'manualRevision'=${revision}
       AND COALESCE(metadata->>'dailyAttemptDay','')=${previous.metadata?.dailyAttemptDay||''}

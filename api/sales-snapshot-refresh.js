@@ -1,3 +1,4 @@
+import {proofManualPublicationIntegration} from '../lib/sale-manual-publication-proof.js';
 import {dailyPublicationSession} from './_sale-daily-publication.js';
 import {proofDailyPublicationIntegration} from '../lib/sale-daily-publication-proof.js';
 import {proofPublicationWriter} from '../lib/sale-publication-writer-proof.js';
@@ -90,7 +91,7 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const scrapSource=await proofScrapSource();const publication=await proofPublication();const publicationWriter=await proofPublicationWriter();const dailyPublication=await proofDailyPublicationIntegration();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok&&scrapSource.ok&&publication.ok&&publicationWriter.ok&&dailyPublication.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent,scrapSource,publication,publicationWriter,dailyPublication});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const scrapSource=await proofScrapSource();const publication=await proofPublication();const publicationWriter=await proofPublicationWriter();const dailyPublication=await proofDailyPublicationIntegration();const manualPublication=await proofManualPublicationIntegration();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok&&scrapSource.ok&&publication.ok&&publicationWriter.ok&&dailyPublication.ok&&manualPublication.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent,scrapSource,publication,publicationWriter,dailyPublication,manualPublication});}
 
   try {
     const publicationSession=dailyPublicationSession();

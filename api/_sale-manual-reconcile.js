@@ -5,18 +5,29 @@ import { executeManualDelta } from '../lib/sale-manual-delta.js';
 import { getSteamPrices } from './_steam-sale-core.js';
 import { getDailyFanatical } from './fanatical-prices-public.js';
 import { filterVerifiedWays } from '../lib/sale-ways-delta.js';
-import { collectScopedChanges, reconcileDirtyDelta } from '../lib/sale-manual-coordinator.js';
+import { runManualPublication } from '../lib/sale-manual-publication.js';
 
 // For production only, the mutation and durable dirty marker are atomic.
 // Preview retains its existing isolated DB behavior; no live price work.
 export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{articleUrl=null,wayId=null,wayIntent=null,verifiedWays=null,captureLast=false}={}){
   if(!production){const r=await sql.transaction(queries);return {status:'preview_not_connected',...(captureLast?{mutationRows:r.at(-1)}:{})};}
+  // Hard release gate matches the daily writer. No flag alone can activate an
+  // incomplete cross-owner protocol. Legacy behavior is preserved with flags off.
+  if(process.env.SALE_PUBLICATION_ENABLED==='1'||process.env.SALE_PUBLICATION_WRITER_ENABLED==='1')throw Error('manual_publication_release_gate_pending');
   const revision=randomUUID();
+  return runManualPublication({revision,storage:null,read:readSnapshot,
+    load:ids=>loadScopedRows(ids,verifiedWays),
+    execute:args=>executeManualDelta({...args,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+45000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+45000)}),
+    save:saveManualDaily,
+    mutate:async({requireMarker})=>{
   // Serialize connected mutations on the existing snapshot row BEFORE reading old
   // article links. The next statement sees the preceding committed edit.
   // Reservation, old+new dirty IDs and all source writes roll back together.
   const results=await sql.transaction([
     lockManualSnapshotQuery(sql),
+    ...(requireMarker?[sql`SELECT 1 / CASE WHEN EXISTS (SELECT 1 FROM core.contents
+      WHERE id='runtime-sale-watch-live-v1' AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+    ) THEN 1 ELSE 0 END AS publication_snapshot_guard`]:[]),
     ...(wayIntent?[sql`SELECT 1 / CASE WHEN EXISTS (SELECT 1 FROM core.contents
       WHERE id='runtime-sale-watch-live-v1' AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
       AND jsonb_typeof(COALESCE(metadata->'waysUnlinkedIds','[]'::jsonb))='array'
@@ -26,13 +37,10 @@ export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{art
     markManualDirtyQuery(sql,gameIds,revision,articleUrl,wayId,wayIntent),...queries
   ]);
   const extra=captureLast?{mutationRows:results.at(-1)}:{};
-  if(results[wayIntent?2:1]?.length!==1)return {status:'no_snapshot',...extra};
-  try{
-    const result=await reconcileDirtyDelta({revision,read:readSnapshot,load:ids=>loadScopedRows(ids,verifiedWays),
-      execute:args=>executeManualDelta({...args,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+45000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+45000)}),
-      save:saveManualDaily});
-    return {...result,...extra};
-  }catch(e){console.warn('[sale-manual-delta]',String(e?.message||'manual_delta_failed'));return {status:'pending_daily_rebuild',reason:String(e?.message||'manual_delta_failed'),...extra};}
+  const markerIndex=1+(requireMarker?1:0)+(wayIntent?1:0);
+  return {markerPresent:results[markerIndex]?.length===1,extra};
+  }});
+
 }
 
 export async function loadScopedRows(ids,verifiedWays=null,unlinked=[]){
