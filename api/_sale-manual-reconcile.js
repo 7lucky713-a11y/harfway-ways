@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {runLocalWaysMutation} from './_ways-catalog-publication.js';
 import { getSql,lockManualSnapshotQuery,markManualDirtyQuery,readSnapshot,saveManualDaily } from './_sales-snapshot-store.js';
 import { projectCoreRows } from './sales-catalog.js';
 import { executeManualDelta } from '../lib/sale-manual-delta.js';
@@ -15,7 +16,7 @@ export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{art
   // incomplete cross-owner protocol. Legacy behavior is preserved with flags off.
   if(process.env.SALE_PUBLICATION_ENABLED==='1'||process.env.SALE_PUBLICATION_WRITER_ENABLED==='1')throw Error('manual_publication_release_gate_pending');
   const revision=randomUUID();
-  return runManualPublication({revision,storage:null,read:readSnapshot,
+  return runLocalWaysMutation(()=>runManualPublication({revision,storage:null,read:readSnapshot,
     load:ids=>loadScopedRows(ids,verifiedWays),
     execute:args=>executeManualDelta({...args,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+45000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+45000)}),
     save:saveManualDaily,
@@ -39,7 +40,7 @@ export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{art
   const extra=captureLast?{mutationRows:results.at(-1)}:{};
   const markerIndex=1+(requireMarker?1:0)+(wayIntent?1:0);
   return {markerPresent:results[markerIndex]?.length===1,extra};
-  }});
+  }}));
 
 }
 

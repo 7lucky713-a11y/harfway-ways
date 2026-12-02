@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
+import {guardWaysPublicationRelease} from './_ways-catalog-publication.js';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 const LABEL_PREFIX = '__ways_label:';
@@ -170,6 +171,7 @@ export default async function handler(req, res) {
       LIMIT 1
     `;
 
+    guardWaysPublicationRelease();
     const affectedGames = key === name ? count : renameLabelInState(state, key, name);
     if (key !== name) await saveEditorState(adminKey, state);
 
