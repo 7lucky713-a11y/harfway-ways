@@ -21,6 +21,12 @@ export function createPublicationStorage(){
        return {raw:Buffer.concat(chunks).toString('utf8'),etag:out.ETag};
      });
    },
+   // Only an explicit object-missing error permits bootstrap. Permission,
+   // bucket-not-found, timeout and unknown 404 must remain hard failures.
+   async readVersionOrMissing(){
+     try{return await this.readVersion();}
+     catch(e){if(e?.name==='NoSuchKey'&&e?.$metadata?.httpStatusCode===404)return null;throw e;}
+   },
    // Not exposed through a public route. Call only after a verified publication protocol.
    async putConditional(raw,expectedETag){
      if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>PUBLICATION_MAX_BYTES||!(expectedETag===null||typeof expectedETag==='string'&&expectedETag))throw Error('publication_write_precondition');

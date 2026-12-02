@@ -1,3 +1,4 @@
+import {proofPublicationWriter} from '../lib/sale-publication-writer-proof.js';
 import {proofPublication} from '../lib/sale-publication-proof.js';
 import { proofWaysEditorEvent } from '../lib/sale-ways-editor-event-proof.js';
 import { assertScrapContinuity } from '../lib/sale-scrap-source.js';
@@ -88,7 +89,7 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const scrapSource=await proofScrapSource();const publication=await proofPublication();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok&&scrapSource.ok&&publication.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent,scrapSource,publication});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const scrapSource=await proofScrapSource();const publication=await proofPublication();const publicationWriter=await proofPublicationWriter();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok&&scrapSource.ok&&publication.ok&&publicationWriter.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent,scrapSource,publication,publicationWriter});}
 
   try {
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
