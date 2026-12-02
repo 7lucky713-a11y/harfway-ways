@@ -1,3 +1,4 @@
+import { proofManualDelta } from '../lib/sale-manual-delta-proof.js';
 import waysCoreSync from './ways-core-sync.js';
 import salesCatalog from './sales-catalog.js';
 import { runDailyPreflight, jstDay, proofDailyPreflight } from '../lib/sale-daily-preflight.js';
@@ -79,7 +80,7 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();return res.status(preflight.ok?200:500).json({ok:preflight.ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();return res.status(preflight.ok&&manualDelta.ok?200:500).json({ok:preflight.ok&&manualDelta.ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta});}
 
   try {
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
