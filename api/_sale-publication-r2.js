@@ -6,9 +6,17 @@ export function createPublicationStorage(surface='sale'){
  const KEY=Object.hasOwn(KEYS,surface)?KEYS[surface]:null;
  if(!KEY)throw Error('publication_surface_invalid');
  if(process.env.VERCEL_ENV!=='production'||(surface==='sale'?process.env.SALE_PUBLICATION_ENABLED:process.env.WAYS_PUBLICATION_ENABLED)!=='1')throw Error('publication_storage_disabled');
+ return storageForKey(KEY);
+}
+// Dedicated proof branch only; no route accepts a user-controlled object key.
+export function createSaleProofStorage(){
+ if(process.env.VERCEL_ENV!=='preview'||process.env.VERCEL_GIT_COMMIT_REF!=='preview/infra-001-a11-sale-r2-20261202')throw Error('proof_environment_invalid');
+ return storageForKey('__infra-proof/a11/sale-20261202-1f34b5a3.json');
+}
+function storageForKey(KEY){
  const accountId=process.env.SALE_PUBLICATION_R2_ACCOUNT_ID,accessKeyId=process.env.SALE_PUBLICATION_R2_ACCESS_KEY_ID,
  secretAccessKey=process.env.SALE_PUBLICATION_R2_SECRET_ACCESS_KEY,bucket=process.env.SALE_PUBLICATION_R2_BUCKET;
- if(!/^[a-f0-9]{32}$/i.test(accountId||'')||!accessKeyId||!secretAccessKey||!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket||''))throw Error('publication_storage_not_configured');
+ if(!/^[a-f0-9]{32}$/i.test(accountId||'')||!accessKeyId||!secretAccessKey||bucket!=='harf-way-publication')throw Error('publication_storage_not_configured');
  const client=new S3Client({region:'auto',endpoint:'https://'+accountId+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
  async function run(command,consume){
    const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
