@@ -179,8 +179,9 @@ export function lockManualSnapshotQuery(sql) {
     AND content_type='sale_snapshot' AND source='sale-watch' AND status='active' FOR UPDATE`;
 }
 
-export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null) {
-  if (!Array.isArray(gameIds)||gameIds.length>100||(!gameIds.length&&!articleUrl)||gameIds.some(id=>typeof id!=='string'||!id||id.length>500)||typeof revision!=='string'||!revision||(articleUrl!==null&&(typeof articleUrl!=='string'||!articleUrl||articleUrl.length>4000)))throw Error('manual_marker_invalid');
+export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null,wayId=null) {
+  if (!Array.isArray(gameIds)||gameIds.length>100||(!gameIds.length&&!articleUrl&&!wayId)||gameIds.some(id=>typeof id!=='string'||!id||id.length>500)||typeof revision!=='string'||!revision||(articleUrl!==null&&(typeof articleUrl!=='string'||!articleUrl||articleUrl.length>4000)))throw Error('manual_marker_invalid');
+  if(wayId!==null&&(typeof wayId!=='string'||!wayId||wayId.length>500))throw Error('manual_way_id_invalid');
   return sql`
     UPDATE core.contents
     SET metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object(
@@ -193,6 +194,7 @@ export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null) {
           UNION ALL SELECT l.game_id AS id
             FROM core.content_game_links l JOIN core.contents a ON a.id=l.content_id
             WHERE a.url=${articleUrl} AND a.content_type='article' AND a.source='archive-salvager'
+          UNION ALL SELECT r.game_id AS id FROM core.game_refs r WHERE r.service='ways' AND r.external_id=${wayId}
         ) x ORDER BY x.id LIMIT 21) d
       )
     )

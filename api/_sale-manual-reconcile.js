@@ -4,28 +4,31 @@ import { projectCoreRows } from './sales-catalog.js';
 import { executeManualDelta } from '../lib/sale-manual-delta.js';
 import { getSteamPrices } from './_steam-sale-core.js';
 import { getDailyFanatical } from './fanatical-prices-public.js';
+import { filterVerifiedWays } from '../lib/sale-ways-delta.js';
 import { collectScopedChanges, reconcileDirtyDelta } from '../lib/sale-manual-coordinator.js';
 
 // For production only, the mutation and durable dirty marker are atomic.
 // Preview retains its existing isolated DB behavior; no live price work.
-export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{articleUrl=null}={}){
-  if(!production){await sql.transaction(queries);return {status:'preview_not_connected'};}
+export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{articleUrl=null,wayId=null,verifiedWays=null,captureLast=false}={}){
+  if(!production){const r=await sql.transaction(queries);return {status:'preview_not_connected',...(captureLast?{mutationRows:r.at(-1)}:{})};}
   const revision=randomUUID();
   // Serialize connected mutations on the existing snapshot row BEFORE reading old
   // article links. The next statement sees the preceding committed edit.
   // Reservation, old+new dirty IDs and all source writes roll back together.
   const results=await sql.transaction([
-    lockManualSnapshotQuery(sql),markManualDirtyQuery(sql,gameIds,revision,articleUrl),...queries
+    lockManualSnapshotQuery(sql),markManualDirtyQuery(sql,gameIds,revision,articleUrl,wayId),...queries
   ]);
-  if(results[1]?.length!==1)return {status:'no_snapshot'};
+  const extra=captureLast?{mutationRows:results.at(-1)}:{};
+  if(results[1]?.length!==1)return {status:'no_snapshot',...extra};
   try{
-    return await reconcileDirtyDelta({revision,read:readSnapshot,load:loadScopedRows,
+    const result=await reconcileDirtyDelta({revision,read:readSnapshot,load:ids=>loadScopedRows(ids,verifiedWays),
       execute:args=>executeManualDelta({...args,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+45000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+45000)}),
       save:saveManualDaily});
-  }catch(e){console.warn('[sale-manual-delta]',String(e?.message||'manual_delta_failed'));return {status:'pending_daily_rebuild',reason:String(e?.message||'manual_delta_failed')};}
+    return {...result,...extra};
+  }catch(e){console.warn('[sale-manual-delta]',String(e?.message||'manual_delta_failed'));return {status:'pending_daily_rebuild',reason:String(e?.message||'manual_delta_failed'),...extra};}
 }
 
-async function loadScopedRows(ids){
+async function loadScopedRows(ids,verifiedWays=null){
   // One targeted database statement; no complete catalog or scraps fetch.
   const sql=getSql();
   const rows=await sql`
@@ -41,5 +44,5 @@ async function loadScopedRows(ids){
   `;
   const games=rows.map(r=>({id:String(r.id),title:r.title,description:r.description,storeUrl:r.store_url,category:r.category,status:r.status,sourceOfTruth:r.source_of_truth,tags:r.tags,refs:r.refs}));
   const articles=new Map(rows.filter(r=>r.article).map(r=>[String(r.id),r.article]));
-  return projectCoreRows(games,new Map(),articles);
+  return projectCoreRows(verifiedWays===null?games:filterVerifiedWays(games,verifiedWays),new Map(),articles);
 }

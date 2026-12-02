@@ -1,5 +1,8 @@
+import { commitSaleRelevantEdit } from './_sale-manual-reconcile.js';
+import { validateWaysState } from '../lib/sale-ways-delta.js';
 import { neon } from '@neondatabase/serverless';
 
+export const config = { maxDuration: 120 };
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 const PRODUCTION_BASE = 'https://harfway-playback.vercel.app';
 const STORE_SERVICES = ['steam','nintendo','playstation','xbox','itch','dlsite','booth','google_play','app_store','epic','gog','gamejolt','unityroom','novelgame','freem','official','web'];
@@ -36,8 +39,8 @@ async function editorState(key){
   });
   const data=await response.json().catch(()=>({}));
   if(!response.ok){const error=new Error(data?.error||'invalid_admin_key');error.status=response.status===401?401:502;throw error}
-  const state=data?.state||{games:[]};
-  return array(state.games).map(normalizeWay);
+  validateWaysState(data?.state);
+  return data.state.games.map(normalizeWay);
 }
 async function readCore(sql){
   return sql`
@@ -153,7 +156,7 @@ export default async function handler(req,res){
       if(!gameRows[0])return res.status(404).json({ok:false,error:'core_game_not_found'});
       const externalUrl=`${PRODUCTION_BASE}/?game=${encodeURIComponent(wayId)}`;
       const metadata={source:'db-master',title:way.title,video_url:way.video,store_url:way.storeUrl,linked_at:new Date().toISOString(),link_method:'manual-confirm'};
-      await sql`
+      const saleWatch=await commitSaleRelevantEdit(sql,[sql`
         INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
         VALUES ('ways',${wayId},${coreGameId},${externalUrl},${JSON.stringify(metadata)}::jsonb,now())
         ON CONFLICT (service,external_id) DO UPDATE SET
@@ -161,8 +164,8 @@ export default async function handler(req,res){
           external_url=EXCLUDED.external_url,
           metadata=COALESCE(core.game_refs.metadata,'{}'::jsonb)||EXCLUDED.metadata,
           updated_at=now()
-      `;
-      return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,coreGameId,coreTitle:string(gameRows[0].title,1000)});
+      `],[coreGameId],config.production,{wayId,verifiedWays:ways});
+      return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,coreGameId,coreTitle:string(gameRows[0].title,1000),saleWatch});
     }
 
     if(req.method==='DELETE'){
@@ -175,8 +178,10 @@ export default async function handler(req,res){
         return res.status(200).json({ok:true,simulated:true,previewOnly:true,writeMode:'preview-dry-run',wayId});
       }
       const sql=neon(config.url);
-      const rows=await sql`DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} RETURNING game_id`;
-      return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,removed:rows.length>0,previousCoreGameId:string(rows[0]?.game_id,500)});
+      const {mutationRows:rows=[],...saleWatch}=await commitSaleRelevantEdit(sql,[
+        sql`DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} RETURNING game_id`
+      ],[],config.production,{wayId,verifiedWays:ways,captureLast:true});
+      return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,removed:rows.length>0,previousCoreGameId:string(rows[0]?.game_id,500),saleWatch});
     }
 
     return res.status(405).json({ok:false,error:'method_not_allowed'});
