@@ -1,8 +1,9 @@
+import { proofWaysSyncPolicy } from '../lib/sale-ways-sync-policy-proof.js';
 import { proofWaysDelta } from '../lib/sale-ways-delta-proof.js';
 import { proofArticleDelta } from '../lib/sale-article-delta-proof.js';
 import { proofManualCoordinator } from '../lib/sale-manual-coordinator-proof.js';
 import { proofManualDelta } from '../lib/sale-manual-delta-proof.js';
-import waysCoreSync from './ways-core-sync.js';
+import { runDailyWaysSync } from './ways-core-sync.js';
 import salesCatalog from './sales-catalog.js';
 import { runDailyPreflight, jstDay, proofDailyPreflight } from '../lib/sale-daily-preflight.js';
 import { getDailyFanatical } from './fanatical-prices-public.js';
@@ -40,16 +41,16 @@ function stableHash(value) {
 
 // In-process calls use this exact deployment and fresh database reads, never a
 // possibly stale cached public catalog or a separate HTTP function invocation.
-async function callLocal(handler, req) {
+async function callLocal(handler, req, options) {
   let status = 200, data;
   const res = {setHeader(){}, status(code){status=code;return this;}, json(value){data=value;return this;}, end(value){data=value;return this;}};
-  await handler(req,res);
+  await handler(req,res,options);
   if(status!==200 || data?.ok!==true) throw Error(data?.error || 'local_handler_'+status);
   return data;
 }
 
-async function fetchCatalog() {
-  const data = await callLocal(salesCatalog,{method:'GET',query:{},headers:{}});
+async function fetchCatalog(verifiedWays,unlinked) {
+  const data = await callLocal(salesCatalog,{method:'GET',query:{},headers:{}},{verifiedWays,unlinked});
   if(!Array.isArray(data.rows)) throw Error('catalog_invalid');
   return data;
 }
@@ -83,19 +84,19 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy});}
 
   try {
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
     const preflight = await runDailyPreflight({
       day:attemptDay, read:readSnapshot,
       claim:previous=>claimDailyAttempt(previous,attemptDay,attemptStartedAt),
-      sync:()=>callLocal(waysCoreSync,{method:'GET',headers:req.headers||{},query:{}})
+      sync:previous=>runDailyWaysSync(previous,attemptDay,attemptStartedAt)
     });
     if(preflight.skipped) return res.status(200).json({ok:true,skipped:true,reason:'daily_attempt_already_claimed'});
     const existing = preflight.existing;
     if(Date.now()-startedAt>60000) throw Error('daily_sync_budget_exceeded');
-    const catalog = await fetchCatalog();
+    const catalog = await fetchCatalog(preflight.sync.verifiedWays,preflight.sync.unlinked);
     const complete=catalog.summary?.catalogComplete===true&&catalog.summary?.scrapsBackendOk===true;
     const degraded=!complete&&catalog.summary?.coreComplete===true&&catalog.summary?.scrapsBackendOk===false;
     if(!complete&&(!degraded||!existing))throw Error('catalog_incomplete');
@@ -165,6 +166,7 @@ export default async function handler(req, res) {
     const saleItems = snapshotSaleItems(snapshot);
     const metadata = {
       manualRevision:existing.metadata?.manualRevision||'',
+      waysUnlinkedIds:preflight.sync.unlinked,
       manualDirtyIds:dailyStatus==='updated'?[]:(existing.metadata?.manualDirtyIds||[]),
       dailyAttemptDay:attemptDay,
       dailyAttemptStartedAt:attemptStartedAt,

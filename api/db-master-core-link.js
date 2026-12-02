@@ -164,7 +164,7 @@ export default async function handler(req,res){
           external_url=EXCLUDED.external_url,
           metadata=COALESCE(core.game_refs.metadata,'{}'::jsonb)||EXCLUDED.metadata,
           updated_at=now()
-      `],[coreGameId],config.production,{wayId,verifiedWays:ways});
+      `],[coreGameId],config.production,{wayId,wayIntent:'link',verifiedWays:ways});
       return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,coreGameId,coreTitle:string(gameRows[0].title,1000),saleWatch});
     }
 
@@ -180,7 +180,7 @@ export default async function handler(req,res){
       const sql=neon(config.url);
       const {mutationRows:rows=[],...saleWatch}=await commitSaleRelevantEdit(sql,[
         sql`DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} RETURNING game_id`
-      ],[],config.production,{wayId,verifiedWays:ways,captureLast:true});
+      ],[],config.production,{wayId,wayIntent:'unlink',verifiedWays:ways,captureLast:true});
       return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,removed:rows.length>0,previousCoreGameId:string(rows[0]?.game_id,500),saleWatch});
     }
 

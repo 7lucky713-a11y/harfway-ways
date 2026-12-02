@@ -1,4 +1,6 @@
 import { neon } from '@neondatabase/serverless';
+import { lockManualSnapshotQuery,guardDailyWaysQuery } from './_sales-snapshot-store.js';
+import { validateWaysState,normalizeUnlinkedWays,planDailyWaysActions } from '../lib/sale-ways-delta.js';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 const PRODUCTION_BASE = 'https://harfway-playback.vercel.app';
@@ -58,12 +60,10 @@ async function fetchWays() {
     });
     data = await response.json();
     if (!response.ok) throw new Error(data?.error || `editor_state_${response.status}`);
-    if (!Array.isArray(data?.state?.games)) throw new Error('editor_state_invalid');
+    validateWaysState(data?.state);
   } finally { clearTimeout(timer); }
 
-  return data.state.games
-    .map(normalizeWay)
-    .filter((game) => game.status === 'published' && game.videoUrl && game.steamAppId);
+  return data.state.games;
 }
 
 function buildIndexes(coreGames) {
@@ -138,6 +138,7 @@ async function productionCoreGames(sql) {
     LIMIT 2000
   `;
 
+  if(rows.length>=2000)throw Error('ways_core_scope_limit');
   return rows.map((row) => ({
     id: text(row.id, 500),
     title: text(row.title, 1000),
@@ -219,86 +220,54 @@ function ensureProductionCron(req) {
   }
 }
 
-async function upsertWaysRef(sql, way, coreGameId, linkMethod) {
-  const externalUrl = `${PRODUCTION_BASE}/?game=${encodeURIComponent(way.id)}`;
-  const metadata = {
-    source: 'ways-auto-sync',
-    title: way.title,
-    video_url: way.videoUrl,
-    store_url: way.storeUrl,
-    linked_at: new Date().toISOString(),
-    link_method: linkMethod
-  };
-  await sql`
-    INSERT INTO core.game_refs (service, external_id, game_id, external_url, metadata, updated_at)
-    VALUES ('ways', ${way.id}, ${coreGameId}, ${externalUrl}, ${JSON.stringify(metadata)}::jsonb, now())
-    ON CONFLICT (service, external_id) DO NOTHING
-  `;
-}
-
-async function upsertSteamRef(sql, way, coreGameId) {
-  const metadata = {
-    source: 'ways-auto-sync',
-    label: 'Steam',
-    name: way.title,
-    primary: true
-  };
-  await sql`
-    INSERT INTO core.game_refs (service, external_id, game_id, external_url, metadata, updated_at)
-    VALUES ('steam', ${way.steamAppId}, ${coreGameId}, ${way.storeUrl}, ${JSON.stringify(metadata)}::jsonb, now())
-    ON CONFLICT (service, external_id) DO NOTHING
-  `;
-}
-
-async function createCoreGame(sql, way, coreGameId) {
-  const existing = await sql`SELECT id FROM core.games WHERE id = ${coreGameId} LIMIT 1`;
-  if (!existing[0]) {
-    await sql`
-      INSERT INTO core.games (
-        id, title, description, store_url, article_url, category, status, source_of_truth, updated_at
-      ) VALUES (
-        ${coreGameId}, ${way.title}, ${way.description}, ${way.storeUrl}, '', ${way.category}, 'active', 'ways-editor', now()
-      )
-    `;
-  }
-  await upsertSteamRef(sql, way, coreGameId);
-  await upsertWaysRef(sql, way, coreGameId, 'steam-app-id-auto-create');
-}
-
-async function applyProduction(sql, ways, plan) {
-  const byWay = new Map(ways.map((way) => [way.id, way]));
-  const results = [];
-  const errors = [];
-
-  for (const item of plan.items) {
-    const way = byWay.get(item.wayId);
-    if (!way) continue;
-    try {
-      if (item.action === 'already-linked' || item.action === 'conflict') {
-        results.push(item);
-        continue;
-      }
-      if (item.action === 'link-existing') {
-        await upsertSteamRef(sql, way, item.coreGameId);
-        await upsertWaysRef(sql, way, item.coreGameId, 'steam-app-id-auto-link');
-        results.push({ ...item, applied: true });
-        continue;
-      }
-      if (item.action === 'create-and-link') {
-        await createCoreGame(sql, way, item.coreGameId);
-        results.push({ ...item, applied: true });
-      }
-    } catch (error) {
-      errors.push({
-        wayId: item.wayId,
-        title: item.title,
-        action: item.action,
-        error: text(error?.message || error, 1000)
-      });
+// Called only from the authenticated daily writer after reserving its attempt.
+// The snapshot lock serializes writes against DB MASTER link/unlink operations.
+export async function runDailyWaysSync(previous,day,startedAt){
+  if(environment()!=='production')throw Error('daily_ways_production_only');
+  const raw=await fetchWays();
+  const ways=raw.map(normalizeWay).filter(w=>w.status==='published'&&w.videoUrl&&w.steamAppId);
+  const url=databaseUrl();if(!url)throw Error('core_database_not_configured');
+  const sql=neon(url),core=await productionCoreGames(sql);
+  const unlinked=normalizeUnlinkedWays(previous.metadata?.waysUnlinkedIds);
+  const plan=planDailyWaysActions(ways,core,unlinked);
+  if(plan.summary.conflict||!plan.summary.total)return {ok:false,summary:plan.summary,applied:0};
+  const pending=plan.items.filter(i=>['link-existing','create-and-link'].includes(i.action));
+  if(pending.length>100)throw Error('ways_daily_change_limit');
+  if(pending.length){
+    const queries=[lockManualSnapshotQuery(sql),guardDailyWaysQuery(sql,previous,day,startedAt)];
+    const byId=new Map(ways.map(w=>[w.id,w]));
+    for(const item of pending){
+      const w=byId.get(item.wayId),id=item.coreGameId;
+      const steamMeta={source:'ways-auto-sync',label:'Steam',name:w.title,primary:true};
+      const wayMeta={source:'ways-auto-sync',title:w.title,video_url:w.videoUrl,store_url:w.storeUrl,linked_at:new Date().toISOString(),link_method:item.action};
+      if(item.action==='create-and-link')queries.push(sql`
+        INSERT INTO core.games(id,title,description,store_url,article_url,category,status,source_of_truth,updated_at)
+        VALUES (${id},${w.title},${w.description},${w.storeUrl},'',${w.category},'active','ways-editor',now())
+        ON CONFLICT(id) DO NOTHING
+      `);
+      queries.push(sql`SELECT 1 / CASE WHEN EXISTS (
+        SELECT 1 FROM core.games WHERE id=${id} AND status='active'
+          AND store_url ~* ${'^https://store[.]steampowered[.]com/app/'+w.steamAppId+'(/|$)'}
+      ) THEN 1 ELSE 0 END AS ways_game_guard`);
+      queries.push(sql`
+        INSERT INTO core.game_refs(service,external_id,game_id,external_url,metadata,updated_at)
+        VALUES ('steam',${w.steamAppId},${id},${w.storeUrl},${JSON.stringify(steamMeta)}::jsonb,now())
+        ON CONFLICT(service,external_id) DO NOTHING
+      `);
+      queries.push(sql`
+        INSERT INTO core.game_refs(service,external_id,game_id,external_url,metadata,updated_at)
+        VALUES ('ways',${w.id},${id},${PRODUCTION_BASE+'/?game='+encodeURIComponent(w.id)},${JSON.stringify(wayMeta)}::jsonb,now())
+        ON CONFLICT(service,external_id) DO NOTHING
+      `);
+      queries.push(sql`SELECT 1 / CASE WHEN
+        EXISTS (SELECT 1 FROM core.game_refs WHERE service='ways' AND external_id=${w.id} AND game_id=${id})
+        AND EXISTS (SELECT 1 FROM core.game_refs WHERE service='steam' AND external_id=${w.steamAppId} AND game_id=${id})
+        THEN 1 ELSE 0 END AS ways_ref_guard`);
     }
+    await sql.transaction(queries);
   }
-
-  return { results, errors };
+  // Never send editor raw state through a public HTTP response.
+  return {ok:true,summary:plan.summary,applied:pending.length,verifiedWays:raw,unlinked};
 }
 
 export default async function handler(req, res) {
@@ -310,7 +279,8 @@ export default async function handler(req, res) {
 
   try {
     ensureProductionCron(req);
-    const ways = await fetchWays();
+    if(environment()==='production')return res.status(409).json({ok:false,error:'use_reserved_daily_writer'});
+    const ways = (await fetchWays()).map(normalizeWay).filter(w=>w.status==='published'&&w.videoUrl&&w.steamAppId);
 
     if (environment() !== 'production') {
       const coreGames = await previewCoreGames();
@@ -326,33 +296,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const url = databaseUrl();
-    if (!url) return res.status(503).json({ ok: false, error: 'core_database_not_configured' });
-    const sql = neon(url);
-    const coreGames = await productionCoreGames(sql);
-    const plan = planActions(ways, coreGames);
-    const applied = await applyProduction(sql, ways, plan);
-
-    if (applied.errors.length) {
-      console.error('[ways-core-sync] partial failure', applied.errors);
-      return res.status(500).json({
-        ok: false,
-        environment: 'production',
-        mode: 'production-cron',
-        summary: plan.summary,
-        applied: applied.results.filter((item) => item.applied).length,
-        errors: applied.errors
-      });
-    }
-
-    return res.status(200).json({
-      ok: true,
-      environment: 'production',
-      mode: 'production-cron',
-      summary: plan.summary,
-      applied: applied.results.filter((item) => item.applied).length,
-      conflicts: applied.results.filter((item) => item.action === 'conflict')
-    });
+    return res.status(409).json({ok:false,error:'use_reserved_daily_writer'});
   } catch (error) {
     const status = Number(error?.status) || 500;
     console.error('[ways-core-sync]', error?.message || error);

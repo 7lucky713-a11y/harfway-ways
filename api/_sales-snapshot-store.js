@@ -179,12 +179,22 @@ export function lockManualSnapshotQuery(sql) {
     AND content_type='sale_snapshot' AND source='sale-watch' AND status='active' FOR UPDATE`;
 }
 
-export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null,wayId=null) {
+export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null,wayId=null,wayIntent=null) {
   if (!Array.isArray(gameIds)||gameIds.length>100||(!gameIds.length&&!articleUrl&&!wayId)||gameIds.some(id=>typeof id!=='string'||!id||id.length>500)||typeof revision!=='string'||!revision||(articleUrl!==null&&(typeof articleUrl!=='string'||!articleUrl||articleUrl.length>4000)))throw Error('manual_marker_invalid');
   if(wayId!==null&&(typeof wayId!=='string'||!wayId||wayId.length>500))throw Error('manual_way_id_invalid');
+  if(wayIntent!==null&&(!wayId||!['unlink','link'].includes(wayIntent)))throw Error('manual_way_intent_invalid');
   return sql`
     UPDATE core.contents
     SET metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object(
+      'waysUnlinkedIds', CASE
+        WHEN ${wayIntent}::text IS NULL THEN COALESCE(metadata->'waysUnlinkedIds','[]'::jsonb)
+        WHEN ${wayIntent}::text='link' THEN COALESCE(metadata->'waysUnlinkedIds','[]'::jsonb)-${wayId}::text
+        ELSE (SELECT COALESCE(jsonb_agg(u.id ORDER BY u.id),'[]'::jsonb)
+          FROM (SELECT DISTINCT x.id FROM (
+            SELECT jsonb_array_elements_text(COALESCE(metadata->'waysUnlinkedIds','[]'::jsonb)) AS id
+            UNION ALL SELECT ${wayId}::text
+          ) x) u)
+        END,
       'manualRevision', ${revision}::text,
       'manualDirtyIds', (
         SELECT COALESCE(jsonb_agg(d.id ORDER BY d.id),'[]'::jsonb)
@@ -219,4 +229,15 @@ export async function saveManualDaily(previous,daily,revision) {
     RETURNING id
   `;
   if(rows.length!==1)throw Error('manual_delta_write_conflict');
+}
+
+export function guardDailyWaysQuery(sql,previous,day,startedAt) {
+  if(!previous||typeof previous[READ_BODY]!=='string')throw Error('daily_ways_precondition');
+  return sql`SELECT 1 / CASE WHEN EXISTS (
+    SELECT 1 FROM core.contents WHERE id=${SALES_SNAPSHOT_ID}
+      AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+      AND body_text=${previous[READ_BODY]}
+      AND COALESCE(metadata->>'manualRevision','')=${previous.metadata?.manualRevision||''}
+      AND metadata->>'dailyAttemptDay'=${day} AND metadata->>'dailyAttemptStartedAt'=${startedAt}
+  ) THEN 1 ELSE 0 END AS daily_ways_guard`;
 }

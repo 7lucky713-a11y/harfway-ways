@@ -1,3 +1,4 @@
+import { filterVerifiedWays } from '../lib/sale-ways-delta.js';
 import { neon } from '@neondatabase/serverless';
 import coreGamesHandler from './core/games.js';
 import { steamAppIdFromUrl } from './_steam-sale-core.js';
@@ -221,7 +222,7 @@ export function projectCoreRows(games,contentRefs,salvagedArticles) {
       };
     });
  }
-export default async function handler(req, res) {
+export default async function handler(req, res, internal=null) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
   res.setHeader('X-Robots-Tag', 'index, follow');
@@ -234,7 +235,11 @@ export default async function handler(req, res) {
       fetchSalvagedArticles().catch(error => { articlesOk=false; console.error('[sales-catalog] salvaged article query failed', error?.message || error); return new Map(); }),
       fetchScraps()
     ]);
-    const coreRows = projectCoreRows(games,contentRefs,salvagedArticles);
+    // Only the in-process reserved daily writer supplies authoritative WAYS state.
+    // Ordinary HTTP calls cannot select this internal projection.
+    const coreRows=internal?.verifiedWays
+      ?projectCoreRows(filterVerifiedWays(games.map(g=>({...g,refs:[...asArray(g.refs),...asArray(contentRefs.get(g.id))]})),internal.verifiedWays,internal.unlinked),new Map(),salvagedArticles)
+      :projectCoreRows(games,contentRefs,salvagedArticles);
     const rows = mergeScraps(coreRows, scraps.rows);
     const sourceCounts = {};
     for (const row of rows) for (const source of row.sources || []) sourceCounts[source] = (sourceCounts[source] || 0) + 1;

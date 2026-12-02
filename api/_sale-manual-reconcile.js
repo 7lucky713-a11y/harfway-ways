@@ -9,17 +9,24 @@ import { collectScopedChanges, reconcileDirtyDelta } from '../lib/sale-manual-co
 
 // For production only, the mutation and durable dirty marker are atomic.
 // Preview retains its existing isolated DB behavior; no live price work.
-export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{articleUrl=null,wayId=null,verifiedWays=null,captureLast=false}={}){
+export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{articleUrl=null,wayId=null,wayIntent=null,verifiedWays=null,captureLast=false}={}){
   if(!production){const r=await sql.transaction(queries);return {status:'preview_not_connected',...(captureLast?{mutationRows:r.at(-1)}:{})};}
   const revision=randomUUID();
   // Serialize connected mutations on the existing snapshot row BEFORE reading old
   // article links. The next statement sees the preceding committed edit.
   // Reservation, old+new dirty IDs and all source writes roll back together.
   const results=await sql.transaction([
-    lockManualSnapshotQuery(sql),markManualDirtyQuery(sql,gameIds,revision,articleUrl,wayId),...queries
+    lockManualSnapshotQuery(sql),
+    ...(wayIntent?[sql`SELECT 1 / CASE WHEN EXISTS (SELECT 1 FROM core.contents
+      WHERE id='runtime-sale-watch-live-v1' AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+      AND jsonb_typeof(COALESCE(metadata->'waysUnlinkedIds','[]'::jsonb))='array'
+      AND (${wayIntent}::text='link' OR COALESCE(metadata->'waysUnlinkedIds','[]'::jsonb) ? ${wayId}::text
+        OR jsonb_array_length(COALESCE(metadata->'waysUnlinkedIds','[]'::jsonb))<2000)
+    ) THEN 1 ELSE 0 END AS ways_intent_guard`]:[]),
+    markManualDirtyQuery(sql,gameIds,revision,articleUrl,wayId,wayIntent),...queries
   ]);
   const extra=captureLast?{mutationRows:results.at(-1)}:{};
-  if(results[1]?.length!==1)return {status:'no_snapshot',...extra};
+  if(results[wayIntent?2:1]?.length!==1)return {status:'no_snapshot',...extra};
   try{
     const result=await reconcileDirtyDelta({revision,read:readSnapshot,load:ids=>loadScopedRows(ids,verifiedWays),
       execute:args=>executeManualDelta({...args,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+45000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+45000)}),
