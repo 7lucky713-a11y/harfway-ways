@@ -3,7 +3,9 @@ import {S3Client,GetObjectCommand,PutObjectCommand,DeleteObjectCommand} from '@a
 const EXPECTED_BRANCH='preview/infra-001-a10-r2-connection-20261202';
 if(process.env.VERCEL_ENV!=='preview'||process.env.VERCEL_GIT_COMMIT_REF!==EXPECTED_BRANCH)throw Error('R2_PROOF_WRONG_ENVIRONMENT');
 const accountId=process.env.SALE_PUBLICATION_R2_ACCOUNT_ID,accessKeyId=process.env.SALE_PUBLICATION_R2_ACCESS_KEY_ID,secretAccessKey=process.env.SALE_PUBLICATION_R2_SECRET_ACCESS_KEY,bucket=process.env.SALE_PUBLICATION_R2_BUCKET;
-if(!/^[a-f0-9]{32}$/i.test(accountId||'')||!accessKeyId||!secretAccessKey||bucket!=='harf-way-publication')throw Error('R2_PROOF_CONFIG_INVALID');
+const config={accountPresent:!!accountId,accountFormat:/^[a-f0-9]{32}$/i.test(accountId||''),accountEndpointFormat:/^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com\/?$/i.test(accountId||''),accountTrimFormat:/^[a-f0-9]{32}$/i.test((accountId||'').trim()),accessKeyPresent:!!accessKeyId,secretPresent:!!secretAccessKey,bucketPresent:!!bucket,bucketMatch:bucket==='harf-way-publication',bucketTrimMatch:(bucket||'').trim()==='harf-way-publication'};
+console.log('R2_PROOF_CONFIG '+JSON.stringify(config));
+if(!config.accountFormat||!config.accessKeyPresent||!config.secretPresent||!config.bucketMatch)throw Error('R2_PROOF_CONFIG_INVALID');
 const key='__infra-proof/a10/'+randomUUID()+'.json';
 const client=new S3Client({region:'auto',endpoint:'https://'+accountId+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
 const a=JSON.stringify({synthetic:true,version:1}),b=JSON.stringify({synthetic:true,version:2});
