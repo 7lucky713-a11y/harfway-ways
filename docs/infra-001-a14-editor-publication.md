@@ -1,0 +1,2 @@
+# A14 editor publication handoff
+Authenticated prepare/commit phases on existing event route, source owner must durably stamp exact revision/ETag before callback. Receiver verifies current closed object against receipt, never re-closes; final editor stamp and dirty clear atomically via existing CAS. Hard releaseVerified=false; no flag activates this candidate. No bootstrap, retry or recovery. Build-only pure mock proof; not live source or cross-project auth. Manager companion required. Daily/manual and external scraps gates remain.

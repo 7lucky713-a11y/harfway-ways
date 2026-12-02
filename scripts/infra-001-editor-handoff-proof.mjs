@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {prepareEditorPublication,acceptEditorPublication,saveEditorPublication} from '../lib/sale-editor-publication.js';
+import {previewPublication,parsePublication} from '../lib/sale-publication.js';
+import {previewInput} from '../lib/sale-daily-view.js';
+const now=Date.now(),clock=()=>now,rev='revision-1';
+let obj={raw:previewPublication(now),etag:'e0'},n=0,writes=0;
+const storage={readVersionOrMissing:async()=>({...obj}),readVersion:async()=>({...obj}),putConditional:async(raw,e)=>{assert.equal(e,obj.etag);obj={raw,etag:'e'+(++n)};return obj.etag}};
+const owner=await prepareEditorPublication(storage,rev);assert.equal(n,1);
+const previous={daily:previewInput(now),metadata:{manualRevision:rev,waysStateRevision:rev,publicationOwnerRevision:rev,publicationOwnerETag:owner.etag,waysDirtyIds:['w'],manualDirtyIds:[]}};
+const accepted=await acceptEditorPublication(storage,previous,rev);assert.deepEqual(accepted,owner);
+await assert.rejects(()=>acceptEditorPublication(storage,{...previous,metadata:{...previous.metadata,publicationOwnerETag:'wrong'}},rev),/owner_mismatch/);
+await assert.rejects(()=>acceptEditorPublication(storage,previous,'stale'),/receipt_invalid/);
+let committed;
+const save=async(p,d,r,opts)=>{writes++;assert.equal(r,rev);assert.deepEqual(opts,{clearWays:true,eventRevision:rev,publication:{revision:rev,kind:'editor'}});committed={daily:d,metadata:{...p.metadata,manualDirtyIds:[],waysDirtyIds:[],publicationRevision:rev,publicationKind:'editor'}}};
+const result=await saveEditorPublication({storage,owner:accepted,previous,daily:previous.daily,revision:rev,save,readCommitted:async()=>committed,clock});
+assert.equal(result.status,'published');assert.equal(writes,1);assert.equal(n,2);assert.equal(parsePublication(obj.raw,now).rows.length,3);
+await assert.rejects(()=>acceptEditorPublication(storage,previous,rev),/owner_mismatch/);
+console.log('EDITOR_HANDOFF_PROOF 7/7 PASS');

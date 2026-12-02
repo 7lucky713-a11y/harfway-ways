@@ -1,3 +1,5 @@
+import {createPublicationStorage} from './_sale-publication-r2.js';
+import {prepareEditorPublication,acceptEditorPublication,saveEditorPublication} from '../lib/sale-editor-publication.js';
 import { timingSafeEqual } from 'node:crypto';
 import { getSql,readSnapshot,lockManualSnapshotQuery,claimWaysEditorEventQuery,reserveWaysEditorEventQuery,saveManualDaily } from './_sales-snapshot-store.js';
 import { normalizeWay,buildWaysLinkQueries } from './ways-core-sync.js';
@@ -42,13 +44,23 @@ export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({ok:false,error:'method_not_allowed'});
  if(process.env.VERCEL_ENV!=='production')return res.status(409).json({ok:false,error:'preview_no_live_events'});
  if(!authorized(req))return res.status(401).json({ok:false,error:'unauthorized_event'});
- // External editor owner does not yet acquire the R2 publication lock before source save.
- if(process.env.SALE_PUBLICATION_ENABLED==='1'||process.env.SALE_PUBLICATION_WRITER_ENABLED==='1')return res.status(503).json({ok:false,error:'editor_publication_release_gate_pending'});
+ // Hard gate remains until all external owners and recovery are verified.
+ const publicationEnabled=process.env.SALE_PUBLICATION_ENABLED==='1'||process.env.SALE_PUBLICATION_WRITER_ENABLED==='1';
+ const releaseVerified=false;
+ if(publicationEnabled&&!releaseVerified)return res.status(503).json({ok:false,error:'editor_publication_release_gate_pending'});
  const revision=String(req.body?.revision||'');
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(revision))return res.status(400).json({ok:false,error:'event_revision_invalid'});
  try{
+   const storage=publicationEnabled?createPublicationStorage():null;
+   if(req.body?.phase==='prepare'){
+     if(!storage)return res.status(409).json({ok:false,error:'editor_publication_disabled'});
+     const owner=await prepareEditorPublication(storage,revision);
+     return res.status(200).json({ok:true,status:'closed',revision:owner.revision,etag:owner.etag});
+   }
+   if(req.body?.phase!==undefined&&req.body.phase!=='commit')return res.status(400).json({ok:false,error:'event_phase_invalid'});
    const previous=await readSnapshot(),scope=editorEventScope(previous,revision);
    if(scope.status!=='ready')return res.status(200).json({ok:true,...scope});
+   const owner=storage?await acceptEditorPublication(storage,previous,revision):null;
    const sql=getSql(),source=await loadEventSource(sql,scope,revision);
    const plan=planEditorEvent({scope,games:source.games,core:source.core});
    await sql.transaction([lockManualSnapshotQuery(sql),claimWaysEditorEventQuery(sql,previous,revision),
@@ -60,8 +72,8 @@ export default async function handler(req,res){
      const result=await executeManualDelta({daily,changes,fetchSteam:ids=>getSteamPrices(ids,true,deadline),fetchFan:ids=>getDailyFanatical(ids,deadline)});
      daily=result.daily;priceRequests=result.fetchIds.length;steamMissing=result.steamMissing.length;
    }
-   await saveManualDaily(previous,daily,previous.metadata.manualRevision,{clearWays:true,eventRevision:revision});
-   return res.status(200).json({ok:true,status:'updated',changed:plan.affected.length,priceRequests,steamMissing});
+   const publication=await saveEditorPublication({storage,owner,previous,daily,revision,save:saveManualDaily,readCommitted:readSnapshot});
+   return res.status(200).json({ok:true,status:publication.status==='publication_unconfirmed'?'pending_daily_rebuild':'updated',changed:plan.affected.length,priceRequests,steamMissing,...(storage?{publication}: {})});
  }catch(e){
    console.warn('[ways-editor-sale-event]',String(e?.message||'event_failed'));
    return res.status(200).json({ok:true,status:'pending_daily_rebuild',reason:'event_reconciliation_failed'});
