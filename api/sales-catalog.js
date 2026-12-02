@@ -243,6 +243,7 @@ export default async function handler(req, res) {
       ok: true, source: 'shared-content-core + content-refs + scraps-recovery', articlePolicy: 'archive-salvager-only', scrapPolicy: 'scraps-recovery + core refs',
       updatedAt: new Date().toISOString(),
       summary: {
+        coreComplete: refsOk&&articlesOk&&games.length<500&&Boolean(getDatabaseUrl()),
         catalogComplete: refsOk&&articlesOk&&scraps.ok&&games.length<500&&Boolean(getDatabaseUrl()),
         total: rows.length, steamLinked, articleRows: articleRows.length, articleWithoutSteam,
         scrapRows: scrapRows.length, scrapSteamLinked, scrapsBackendRaw: scraps.rawCount, scrapsBackendOk: scraps.ok, sourceCounts

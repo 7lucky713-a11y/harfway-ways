@@ -86,16 +86,21 @@ export default async function handler(req, res) {
     // A failed read is not a missing row. Stop before any upstream work.
     const existing = await readSnapshot();
     const catalog = await fetchCatalog();
-    if(catalog.summary?.catalogComplete!==true||catalog.summary?.scrapsBackendOk!==true)throw Error('catalog_incomplete');
+    const complete=catalog.summary?.catalogComplete===true&&catalog.summary?.scrapsBackendOk===true;
+    const degraded=!complete&&catalog.summary?.coreComplete===true&&catalog.summary?.scrapsBackendOk===false;
+    if(!complete&&(!degraded||!existing))throw Error('catalog_incomplete');
 
     // Legacy Steam snapshot scope remains unchanged. Add resolved IDs only to this daily run.
     const catalogRows = uniqueSteamRows(catalog.rows);
     let dailyCatalog=null,dailyReason=null;
-    try{dailyCatalog=await resolveDailyCatalog(catalog,resolveDailyArticle);}catch(e){dailyReason=String(e?.message||'daily_catalog_failed');}
+    if(degraded)dailyReason='scraps_backend_unavailable';
+    else{try{dailyCatalog=await resolveDailyCatalog(catalog,resolveDailyArticle);}catch(e){dailyReason=String(e?.message||'daily_catalog_failed');}}
     if (!catalogRows.length) throw new Error('catalog_has_no_steam_rows');
 
     const snapshot = existing || emptySnapshot();
-    snapshot.states = reconcileStates(snapshot.states, catalogRows);
+    // A missing source is not evidence of deletion. Keep previously saved states,
+    // without extending their checkedAt, and refresh confirmed core IDs only.
+    if(complete)snapshot.states = reconcileStates(snapshot.states, catalogRows);
 
     if (catalogRows.length > MAX_DAILY_CATALOG_SIZE) {
       throw new Error('daily_catalog_exceeds_safe_limit');
@@ -159,6 +164,8 @@ export default async function handler(req, res) {
       cycle: snapshot.cycle,
       bootstrap: isBootstrap,
       durationMs: Date.now() - startedAt,
+      catalogMode: degraded?'core_only_degraded':'complete',
+      scrapsBackendOk:catalog.summary.scrapsBackendOk===true,
       dailyStatus,
       dailyReason,
       dailyEligibleCount:dailyIds.length,
