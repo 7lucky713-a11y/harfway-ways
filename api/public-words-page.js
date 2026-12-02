@@ -1,3 +1,4 @@
+import {useEditorialPublication,loadEditorialPublication,loadStoredRelatedWays} from './_editorial-publication-reader.js';
 import gamesLiveHandler from './games-live.js';
 import { absoluteUrl, escapeHtml, excerpt, formatJapaneseDate, isoDate, listPublicNotes, listPublicWords, publicDatabaseContext, publicWordId, wordPublicPath, wordPublicSlug, safeUrl, seoHead } from '../lib/game-public-seo.js';
 
@@ -43,13 +44,15 @@ async function handler(req,res){
   if(req.method!=='GET')return res.status(405).end('Method Not Allowed');
   const demo=process.env.VERCEL_ENV!=='production'&&queryValue(req.query?.demo)==='1';
   try{
-    const ctx=demo?null:await publicDatabaseContext();
-    const words=demo?demoWords():await listPublicWords(ctx.sql);
+    const stored=useEditorialPublication();
+    const bundle=stored?await loadEditorialPublication():null;
+    const ctx=stored||demo?null:await publicDatabaseContext();
+    const words=stored?bundle.words:demo?demoWords():await listPublicWords(ctx.sql);
     const categoryRequest=decodedQueryValue(req.query?.category);
     const legacyId=publicWordId(queryValue(req.query?.id)||queryValue(req.query?.word));
     const requestedSlug=queryValue(req.query?.slug);
     res.setHeader('Content-Type','text/html; charset=utf-8');
-    res.setHeader('Cache-Control',demo?'no-store':'public, max-age=0, s-maxage=5, must-revalidate');
+    res.setHeader('Cache-Control',stored||demo?'no-store':'public, max-age=0, s-maxage=5, must-revalidate');
     res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
 
     if(categoryRequest){
@@ -75,11 +78,11 @@ async function handler(req,res){
     if(!word)return notFound(req,res);
     if(legacyId||queryValue(req.query?.noTrailing)==='1'||requestedSlug!==wordPublicSlug(word))return redirect(res,wordLink(word,demo));
 
-    const notes=demo?[]:await listPublicNotes(ctx.sql);
+    const notes=stored?bundle.notes:demo?[]:await listPublicNotes(ctx.sql);
     const relatedNotes=(word.relatedPublicNoteIds||[]).map(id=>notes.find(n=>n.id===id)).filter(Boolean);
     const relatedWords=(word.relatedPublicGlossaryIds||[]).map(id=>words.find(w=>w.id===id)).filter(Boolean);
     const sameCategoryWords=word.category?words.filter(w=>w.id!==word.id&&categoryKey(w.category)===categoryKey(word.category)).slice(0,6):[];
-    const waysCatalog=demo?[]:await loadWays(req),ways=(word.relatedWaysIds||[]).map(id=>waysCatalog.find(item=>String(item.id)===String(id))).filter(Boolean);
+    const waysCatalog=stored?await loadStoredRelatedWays(word.relatedWaysIds):demo?[]:await loadWays(req),ways=(word.relatedWaysIds||[]).map(id=>waysCatalog.find(item=>String(item.id)===String(id))).filter(Boolean);
     const game=word.gameName&&word.gameName!=='共通 / ゲーム横断'?word.gameName:'';
     const description=excerpt(`${game?`${game}の「${word.term}」をHARF-WAYのプレイ記録から解説。`:`「${word.term}」をHARF-WAYのプレイ記録から解説。`}${word.description||''}`,158);
     const title=game?`${word.term||'用語'}とは？｜${game}の用語解説｜HARF-WAY`:`${word.term||'用語'}とは？｜HARF-WAY 用語解説`;

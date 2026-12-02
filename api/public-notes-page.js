@@ -1,3 +1,4 @@
+import {useEditorialPublication,loadEditorialPublication,loadStoredRelatedWays} from './_editorial-publication-reader.js';
 import gamesLiveHandler from './games-live.js';
 import { DEFAULT_PLAY_NOTES_PAGE_SETTINGS, loadPlayNotesPageSettings } from '../lib/play-notes-page-settings.js';
 import { absoluteUrl, escapeHtml, excerpt, formatJapaneseDate, isoDate, listPublicNotes, listPublicWords, notePublicPath, notePublicSlug, publicDatabaseContext, publicNoteId, safeUrl, seoHead } from '../lib/game-public-seo.js';
@@ -130,18 +131,18 @@ async function handler(req,res){
  if(req.method!=='GET')return res.status(405).end('Method Not Allowed');
  const demo=process.env.VERCEL_ENV!=='production'&&queryValue(req.query?.demo)==='1';
  try{
-  const ctx=demo?null:await publicDatabaseContext();
-  const notes=demo?previewDemoNotes():await listPublicNotes(ctx.sql);
+  const stored=useEditorialPublication();
+  const bundle=stored?await loadEditorialPublication():null;
+  const ctx=stored||demo?null:await publicDatabaseContext();
+  const notes=stored?bundle.notes:demo?previewDemoNotes():await listPublicNotes(ctx.sql);
   const routePart=queryValue(req.query?.id)||queryValue(req.query?.note);const requestedId=publicNoteId(routePart);
   res.setHeader('Content-Type','text/html; charset=utf-8');
-  res.setHeader('Cache-Control',demo?'no-store':'public, max-age=0, s-maxage=60, must-revalidate');
+  res.setHeader('Cache-Control',stored||demo?'no-store':'public, max-age=0, s-maxage=60, must-revalidate');
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   if(!requestedId){
    let settings=DEFAULT_PLAY_NOTES_PAGE_SETTINGS;
-   if(demo){
-     try{const previewContext=await publicDatabaseContext();settings=(await loadPlayNotesPageSettings(previewContext.sql)).settings}
-     catch(error){console.warn('[public-notes-page] demo settings fallback:',error?.message||error)}
-   }else settings=(await loadPlayNotesPageSettings(ctx.sql)).settings;
+   if(stored)settings=bundle.settings;
+   else if(!demo)settings=(await loadPlayNotesPageSettings(ctx.sql)).settings;
    const title='プレイノート｜HARF-WAY';
    const description='ゲームのプレイ記録から、日記、エッセイ、短い思いつきまで。書きかけの気づきを残す個人のテキストメディアです。';
    const schema={'@context':'https://schema.org','@type':'CollectionPage',name:'HARF-WAY プレイノート',description,url:absoluteUrl(req,'/notes/'),isPartOf:{'@type':'WebSite',name:'HARF-WAY',url:'https://harf-way.com/'}};
@@ -150,11 +151,11 @@ async function handler(req,res){
   const legacyNote=notes.find(n=>n.id===requestedId);const note=legacyNote||notes.find(n=>notePublicSlug(n)===routePart||n.slugHistory?.includes(routePart));if(!note)return notFound(req,res);
   const canonicalSlug=notePublicSlug(note),requestedSlug=queryValue(req.query?.slug);
   if(queryValue(req.query?.note)||legacyNote||requestedSlug||routePart!==canonicalSlug)return redirect(res,noteUrl(note,demo));
-  const words=demo?[]:await listPublicWords(ctx.sql);
+  const words=stored?bundle.words:demo?[]:await listPublicWords(ctx.sql);
   const relatedWords=words.filter(w=>Array.isArray(w.relatedPublicNoteIds)&&w.relatedPublicNoteIds.includes(note.id));
-  const waysCatalog=demo?[]:await loadWays(req);
+  const waysCatalog=stored?await loadStoredRelatedWays(note.relatedWaysIds):demo?[]:await loadWays(req);
   const ways=(note.relatedWaysIds||[]).map(id=>waysCatalog.find(item=>String(item.id)===String(id))).filter(Boolean);
-  const publicMedia=demo?[]:await loadPublicMediaAssets(ctx.sql,note.mediaAssetIds||[]);
+  const publicMedia=stored||demo?[]:await loadPublicMediaAssets(ctx.sql,note.mediaAssetIds||[]);
   const relatedNotes=notes.filter(n=>n.id!==note.id&&n.gameName&&n.gameName===note.gameName).slice(0,3);
    const firstPublicImage=publicMedia.find(item=>item.kind==='image');
    const image=firstPublicImage?absoluteUrl(req,'/api/public-media-asset?id='+encodeURIComponent(firstPublicImage.id)):noteSocialImage(req,note,ways);

@@ -1,3 +1,4 @@
+import {useEditorialPublication,loadEditorialPublication,loadStoredRelatedWays} from './_editorial-publication-reader.js';
 import { absoluteUrl, escapeXml, isoDate, listPublicNotes, listPublicWords, publicDatabaseContext } from '../lib/game-public-seo.js';
 
 function urlNode(req,path,lastmod=''){
@@ -7,8 +8,10 @@ function categoryPath(category){const value=String(category||'').trim();return v
 export default async function handler(req,res){
   if(req.method!=='GET')return res.status(405).end('Method Not Allowed');
   try{
-    const {sql}=await publicDatabaseContext();
-    const [notes,words]=await Promise.all([listPublicNotes(sql),listPublicWords(sql)]);
+    const stored=useEditorialPublication();
+    let notes,words;
+    if(stored){({notes,words}=await loadEditorialPublication());}
+    else {const {sql}=await publicDatabaseContext();[notes,words]=await Promise.all([listPublicNotes(sql),listPublicWords(sql)]);}
     const nodes=[
       urlNode(req,'/'),
       urlNode(req,'/archive/'),
@@ -31,7 +34,7 @@ export default async function handler(req,res){
     for(const item of categories.values())nodes.push(urlNode(req,categoryPath(item.category),item.lastmod));
     const xml=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${nodes.join('')}</urlset>`;
     res.setHeader('Content-Type','application/xml; charset=utf-8');
-    res.setHeader('Cache-Control','public, max-age=0, s-maxage=30, must-revalidate');
+    res.setHeader('Cache-Control',stored?'no-store':'public, max-age=0, s-maxage=30, must-revalidate');
     if(process.env.VERCEL_ENV!=='production')res.setHeader('X-Robots-Tag','noindex');
     return res.status(200).end(xml);
   }catch(error){

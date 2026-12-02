@@ -1,3 +1,4 @@
+import {useEditorialPublication,loadEditorialPublication,loadStoredRelatedWays} from './_editorial-publication-reader.js';
 import { listPublicNotes, publicDatabaseContext } from '../lib/game-public-seo.js';
 
 const MAX_ITEMS = 3;
@@ -30,13 +31,13 @@ export default async function handler(req, res) {
   try {
     // Same active public snapshots as /notes/: Game Notes and explicitly published CLIPS.
     // Private drafts and archived source records are filtered by listPublicNotes.
-    const { sql } = await publicDatabaseContext();
-    const notes = await listPublicNotes(sql);
+    const stored=useEditorialPublication();
+    const notes=stored?(await loadEditorialPublication()).notes:await listPublicNotes((await publicDatabaseContext()).sql);
     const entries = notes.slice(0, MAX_ITEMS).map(publicCard);
     // Browser requests may recheck normally, but Vercel should reuse the public
     // snapshot for 24h instead of waking Neon after each short-lived TTL.
-    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=86400');
+    res.setHeader('Cache-Control', stored?'no-store':'public, max-age=0, must-revalidate');
+    if(!stored)res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=86400');
     return res.status(200).json({ ok: true, entries, count: entries.length });
   } catch (error) {
     console.error('[public-notes-latest]', error?.message || error);
