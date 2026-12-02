@@ -1,9 +1,11 @@
 // Separate explicitly scoped credentials; never use weekly draft or media credentials.
 import { S3Client,GetObjectCommand,PutObjectCommand } from '@aws-sdk/client-s3';
 import { PUBLICATION_MAX_BYTES } from '../lib/sale-publication.js';
-const KEY='publication/sale-watch/v1/current.json';
-export function createPublicationStorage(){
- if(process.env.VERCEL_ENV!=='production'||process.env.SALE_PUBLICATION_ENABLED!=='1')throw Error('publication_storage_disabled');
+const KEYS=Object.freeze({sale:'publication/sale-watch/v1/current.json',ways:'publication/ways/v1/current.json'});
+export function createPublicationStorage(surface='sale'){
+ const KEY=Object.hasOwn(KEYS,surface)?KEYS[surface]:null;
+ if(!KEY)throw Error('publication_surface_invalid');
+ if(process.env.VERCEL_ENV!=='production'||(surface==='sale'?process.env.SALE_PUBLICATION_ENABLED:process.env.WAYS_PUBLICATION_ENABLED)!=='1')throw Error('publication_storage_disabled');
  const accountId=process.env.SALE_PUBLICATION_R2_ACCOUNT_ID,accessKeyId=process.env.SALE_PUBLICATION_R2_ACCESS_KEY_ID,
  secretAccessKey=process.env.SALE_PUBLICATION_R2_SECRET_ACCESS_KEY,bucket=process.env.SALE_PUBLICATION_R2_BUCKET;
  if(!/^[a-f0-9]{32}$/i.test(accountId||'')||!accessKeyId||!secretAccessKey||!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket||''))throw Error('publication_storage_not_configured');

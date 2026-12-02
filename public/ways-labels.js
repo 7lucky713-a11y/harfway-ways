@@ -1,5 +1,4 @@
 (() => {
-  const LABEL_API = '/api/ways-labels';
   const initialLabel = new URLSearchParams(location.search).get('label') || '';
   let activeLabel = '';
   let catalog = [];
@@ -170,9 +169,9 @@
 
   async function loadCatalog() {
     try {
-      const response = await fetch(LABEL_API, { cache: 'no-store' });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+      const shared = await window.__WAYS_GAMES_LOAD;
+      const data = shared?.labelCatalog;
+      if (!data?.ok) throw new Error('labels_unavailable');
       catalog = Array.isArray(data.labels) ? data.labels
         .map(x => ({
           key: String(x?.key || x?.name || '').trim(),
@@ -199,21 +198,13 @@
 
   async function bootLabels() {
     await loadCatalog();
-    let tries = 0;
-    const wait = () => {
-      if (hydrateItems()) {
-        renderShelfContext();
-        renderMenu();
-        const initial = catalog.find(x => x.name === initialLabel || x.key === initialLabel);
-        if (initial) setLabel(initial.name);
-        else syncLabelUI();
-        return;
-      }
-      tries += 1;
-      if (tries < 80) setTimeout(wait, 100);
-      else { syncLabelUI(); renderMenu(); }
-    };
-    wait();
+    if (hydrateItems()) {
+      renderShelfContext();
+      renderMenu();
+      const initial = catalog.find(x => x.name === initialLabel || x.key === initialLabel);
+      if (initial) setLabel(initial.name);
+      else syncLabelUI();
+    } else { syncLabelUI(); renderMenu(); }
   }
 
   const style = document.createElement('style');
