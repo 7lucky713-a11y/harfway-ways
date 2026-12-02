@@ -156,6 +156,7 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
       AND metadata->>'dailyAttemptDay' = ${metadata.dailyAttemptDay || ''}
       AND metadata->>'dailyAttemptStartedAt' = ${metadata.dailyAttemptStartedAt || ''}
       AND COALESCE(metadata->>'manualRevision','') = ${previous.metadata?.manualRevision||''}
+      AND COALESCE(metadata->>'waysEventClaimRevision','') = ${previous.metadata?.waysEventClaimRevision||''}
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');
@@ -215,17 +216,19 @@ export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null,wayId=
 
 // Preserve daily generation time, legacy state, and daily-attempt reservation.
 // Match both the exact body and the mutation revision; no automatic retry.
-export async function saveManualDaily(previous,daily,revision) {
+export async function saveManualDaily(previous,daily,revision,{clearWays=false}={}) {
   if (!previous||typeof previous[READ_BODY]!=='string'||!revision||previous.metadata?.manualRevision!==revision)throw Error('manual_delta_precondition');
   const sql=getSql();
   const rows=await sql`
     UPDATE core.contents SET
       body_text=jsonb_set(body_text::jsonb,'{daily}',${JSON.stringify(daily)}::jsonb,false)::text,
       metadata=metadata || jsonb_build_object('manualDirtyIds','[]'::jsonb,'manualDeltaUpdatedAt',now()::text)
+        || CASE WHEN ${clearWays}::boolean THEN jsonb_build_object('waysDirtyIds','[]'::jsonb) ELSE '{}'::jsonb END
     WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
       AND body_text=${previous[READ_BODY]} AND metadata->>'manualRevision'=${revision}
       AND COALESCE(metadata->>'dailyAttemptDay','')=${previous.metadata?.dailyAttemptDay||''}
       AND COALESCE(metadata->>'dailyAttemptStartedAt','')=${previous.metadata?.dailyAttemptStartedAt||''}
+      AND (${clearWays}::boolean OR jsonb_array_length(COALESCE(metadata->'waysDirtyIds','[]'::jsonb))=0)
     RETURNING id
   `;
   if(rows.length!==1)throw Error('manual_delta_write_conflict');
@@ -240,4 +243,24 @@ export function guardDailyWaysQuery(sql,previous,day,startedAt) {
       AND COALESCE(metadata->>'manualRevision','')=${previous.metadata?.manualRevision||''}
       AND metadata->>'dailyAttemptDay'=${day} AND metadata->>'dailyAttemptStartedAt'=${startedAt}
   ) THEN 1 ELSE 0 END AS daily_ways_guard`;
+}
+
+export function claimWaysEditorEventQuery(sql,previous,eventRevision){
+  if(!previous||typeof previous[READ_BODY]!=='string'||!eventRevision)throw Error('ways_event_precondition');
+  // The transaction must roll back if this guard fails, before creating any links.
+  return sql`SELECT 1 / CASE WHEN EXISTS (
+    SELECT 1 FROM core.contents WHERE id=${SALES_SNAPSHOT_ID}
+      AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+      AND body_text=${previous[READ_BODY]}
+      AND metadata->>'manualRevision'=${previous.metadata?.manualRevision||''}
+      AND metadata->>'waysStateRevision'=${eventRevision}
+      AND COALESCE(metadata->>'waysEventClaimRevision','')<>${eventRevision}
+      AND COALESCE(metadata->>'dailyAttemptDay','')=${previous.metadata?.dailyAttemptDay||''}
+      AND COALESCE(metadata->>'dailyAttemptStartedAt','')=${previous.metadata?.dailyAttemptStartedAt||''}
+  ) THEN 1 ELSE 0 END AS ways_event_guard`;
+}
+export function reserveWaysEditorEventQuery(sql,eventRevision){
+  return sql`UPDATE core.contents SET metadata=metadata||jsonb_build_object('waysEventClaimRevision',${eventRevision}::text)
+    WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+    RETURNING id`;
 }

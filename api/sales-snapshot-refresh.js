@@ -1,3 +1,4 @@
+import { proofWaysEditorEvent } from '../lib/sale-ways-editor-event-proof.js';
 import { proofWaysSyncPolicy } from '../lib/sale-ways-sync-policy-proof.js';
 import { proofWaysDelta } from '../lib/sale-ways-delta-proof.js';
 import { proofArticleDelta } from '../lib/sale-article-delta-proof.js';
@@ -84,7 +85,7 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent});}
 
   try {
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
@@ -167,6 +168,9 @@ export default async function handler(req, res) {
     const metadata = {
       manualRevision:existing.metadata?.manualRevision||'',
       waysUnlinkedIds:preflight.sync.unlinked,
+      waysStateRevision:existing.metadata?.waysStateRevision||'',
+      waysEventClaimRevision:existing.metadata?.waysEventClaimRevision||'',
+      waysDirtyIds:dailyStatus==='updated'?[]:(existing.metadata?.waysDirtyIds||[]),
       manualDirtyIds:dailyStatus==='updated'?[]:(existing.metadata?.manualDirtyIds||[]),
       dailyAttemptDay:attemptDay,
       dailyAttemptStartedAt:attemptStartedAt,

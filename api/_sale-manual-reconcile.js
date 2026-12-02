@@ -35,7 +35,7 @@ export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{art
   }catch(e){console.warn('[sale-manual-delta]',String(e?.message||'manual_delta_failed'));return {status:'pending_daily_rebuild',reason:String(e?.message||'manual_delta_failed'),...extra};}
 }
 
-async function loadScopedRows(ids,verifiedWays=null){
+export async function loadScopedRows(ids,verifiedWays=null,unlinked=[]){
   // One targeted database statement; no complete catalog or scraps fetch.
   const sql=getSql();
   const rows=await sql`
@@ -51,5 +51,5 @@ async function loadScopedRows(ids,verifiedWays=null){
   `;
   const games=rows.map(r=>({id:String(r.id),title:r.title,description:r.description,storeUrl:r.store_url,category:r.category,status:r.status,sourceOfTruth:r.source_of_truth,tags:r.tags,refs:r.refs}));
   const articles=new Map(rows.filter(r=>r.article).map(r=>[String(r.id),r.article]));
-  return projectCoreRows(verifiedWays===null?games:filterVerifiedWays(games,verifiedWays),new Map(),articles);
+  return projectCoreRows(verifiedWays===null?games:filterVerifiedWays(games,verifiedWays,unlinked),new Map(),articles);
 }

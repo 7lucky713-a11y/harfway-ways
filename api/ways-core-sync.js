@@ -32,7 +32,7 @@ function steamAppId(value = '') {
   return match ? match[1] : '';
 }
 
-function normalizeWay(game = {}, index = 0) {
+export function normalizeWay(game = {}, index = 0) {
   const storeUrl = text(game.storeUrl || game.store_url, 4000);
   return {
     id: text(game.id || `game-${index}`, 500),
@@ -220,21 +220,9 @@ function ensureProductionCron(req) {
   }
 }
 
-// Called only from the authenticated daily writer after reserving its attempt.
-// The snapshot lock serializes writes against DB MASTER link/unlink operations.
-export async function runDailyWaysSync(previous,day,startedAt){
-  if(environment()!=='production')throw Error('daily_ways_production_only');
-  const raw=await fetchWays();
-  const ways=raw.map(normalizeWay).filter(w=>w.status==='published'&&w.videoUrl&&w.steamAppId);
-  const url=databaseUrl();if(!url)throw Error('core_database_not_configured');
-  const sql=neon(url),core=await productionCoreGames(sql);
-  const unlinked=normalizeUnlinkedWays(previous.metadata?.waysUnlinkedIds);
-  const plan=planDailyWaysActions(ways,core,unlinked);
-  if(plan.summary.conflict||!plan.summary.total)return {ok:false,summary:plan.summary,applied:0};
-  const pending=plan.items.filter(i=>['link-existing','create-and-link'].includes(i.action));
-  if(pending.length>100)throw Error('ways_daily_change_limit');
-  if(pending.length){
-    const queries=[lockManualSnapshotQuery(sql),guardDailyWaysQuery(sql,previous,day,startedAt)];
+// Shared guarded link mutations; caller must hold snapshot lock and validate revision.
+export function buildWaysLinkQueries(sql,ways,pending){
+  const queries=[];
     const byId=new Map(ways.map(w=>[w.id,w]));
     for(const item of pending){
       const w=byId.get(item.wayId),id=item.coreGameId;
@@ -264,6 +252,26 @@ export async function runDailyWaysSync(previous,day,startedAt){
         AND EXISTS (SELECT 1 FROM core.game_refs WHERE service='steam' AND external_id=${w.steamAppId} AND game_id=${id})
         THEN 1 ELSE 0 END AS ways_ref_guard`);
     }
+
+  return queries;
+}
+
+// Called only from the authenticated daily writer after reserving its attempt.
+// The snapshot lock serializes writes against DB MASTER link/unlink operations.
+export async function runDailyWaysSync(previous,day,startedAt){
+  if(environment()!=='production')throw Error('daily_ways_production_only');
+  const raw=await fetchWays();
+  const ways=raw.map(normalizeWay).filter(w=>w.status==='published'&&w.videoUrl&&w.steamAppId);
+  const url=databaseUrl();if(!url)throw Error('core_database_not_configured');
+  const sql=neon(url),core=await productionCoreGames(sql);
+  const unlinked=normalizeUnlinkedWays(previous.metadata?.waysUnlinkedIds);
+  const plan=planDailyWaysActions(ways,core,unlinked);
+  if(plan.summary.conflict||!plan.summary.total)return {ok:false,summary:plan.summary,applied:0};
+  const pending=plan.items.filter(i=>['link-existing','create-and-link'].includes(i.action));
+  if(pending.length>100)throw Error('ways_daily_change_limit');
+  if(pending.length){
+    const queries=[lockManualSnapshotQuery(sql),guardDailyWaysQuery(sql,previous,day,startedAt)];
+    queries.push(...buildWaysLinkQueries(sql,ways,pending));
     await sql.transaction(queries);
   }
   // Never send editor raw state through a public HTTP response.
