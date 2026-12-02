@@ -1,3 +1,5 @@
+import {dailyPublicationSession} from './_sale-daily-publication.js';
+import {proofDailyPublicationIntegration} from '../lib/sale-daily-publication-proof.js';
 import {proofPublicationWriter} from '../lib/sale-publication-writer-proof.js';
 import {proofPublication} from '../lib/sale-publication-proof.js';
 import { proofWaysEditorEvent } from '../lib/sale-ways-editor-event-proof.js';
@@ -19,7 +21,6 @@ import {
   emptySnapshot,
   readSnapshot,
   claimDailyAttempt,
-  writeSnapshot,
   snapshotSaleItems,
 } from './_sales-snapshot-store.js';
 
@@ -89,14 +90,15 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const scrapSource=await proofScrapSource();const publication=await proofPublication();const publicationWriter=await proofPublicationWriter();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok&&scrapSource.ok&&publication.ok&&publicationWriter.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent,scrapSource,publication,publicationWriter});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const scrapSource=await proofScrapSource();const publication=await proofPublication();const publicationWriter=await proofPublicationWriter();const dailyPublication=await proofDailyPublicationIntegration();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok&&scrapSource.ok&&publication.ok&&publicationWriter.ok&&dailyPublication.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent,scrapSource,publication,publicationWriter,dailyPublication});}
 
   try {
+    const publicationSession=dailyPublicationSession();
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
     const preflight = await runDailyPreflight({
       day:attemptDay, read:readSnapshot,
       claim:previous=>claimDailyAttempt(previous,attemptDay,attemptStartedAt),
-      sync:previous=>runDailyWaysSync(previous,attemptDay,attemptStartedAt)
+      sync:async previous=>{await publicationSession.beforeSync();return runDailyWaysSync(previous,attemptDay,attemptStartedAt);}
     });
     if(preflight.skipped) return res.status(200).json({ok:true,skipped:true,reason:'daily_attempt_already_claimed'});
     const existing = preflight.existing;
@@ -207,7 +209,7 @@ export default async function handler(req, res) {
       steamResults:priceResult instanceof Map?priceResult.size:null,
     };
 
-    if (!dryRun) await writeSnapshot(snapshot, metadata, existing);
+    const publicationResult=await publicationSession.save(snapshot,metadata,existing);
 
     return res.status(200).json({
       ok: true,
@@ -215,6 +217,7 @@ export default async function handler(req, res) {
       source: 'sales-catalog + steam-appdetails',
       updatedAt: checkedAt,
       metadata,
+      publication:publicationResult,
       sample: saleItems.slice(0, 12),
     });
   } catch (error) {
