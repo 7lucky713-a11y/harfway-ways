@@ -1,6 +1,6 @@
 import { filterVerifiedWays } from '../lib/sale-ways-delta.js';
 import { createHash } from 'node:crypto';
-import { validateScrapsEnvelope } from '../lib/sale-scrap-source.js';
+import { validateScrapsEnvelope,selectScrapMergeTarget } from '../lib/sale-scrap-source.js';
 import { neon } from '@neondatabase/serverless';
 import coreGamesHandler from './core/games.js';
 import { steamAppIdFromUrl } from './_steam-sale-core.js';
@@ -181,32 +181,23 @@ function thumbnailFromRefs(game) {
 function keyTitle(value) { return String(value || '').trim().toLocaleLowerCase('ja-JP').replace(/[\s\u3000]+/g, ' '); }
 function mergeScraps(coreRows, scrapRows, provenance=null) {
   const rows = coreRows.map(row => ({ ...row, sources: [...new Set(row.sources || [])] }));
-  const byApp = new Map(rows.filter(r => r.appid).map(r => [String(r.appid), r]));
-  const byTitle = new Map(rows.filter(r => r.title).map(r => [keyTitle(r.title), r]));
   for (const scrap of scrapRows) {
     // Capture identity before merging mutates a standalone scrap row.
     const sourceAppid=String(scrap.appid||'');
     const fingerprint=provenance?createHash('sha256').update(JSON.stringify(scrap)).digest('hex'):'';
-    const appCandidates=provenance&&sourceAppid?rows.filter(r=>String(r.appid||'')===sourceAppid):[];
-    const titleCandidates=provenance&&scrap.title?rows.filter(r=>keyTitle(r.title)===keyTitle(scrap.title)):[];
-    const ambiguous=appCandidates.length>1||titleCandidates.length>1||
-      Boolean(sourceAppid&&titleCandidates.some(r=>r.appid&&String(r.appid)!==sourceAppid));
-    let target = scrap.appid ? byApp.get(String(scrap.appid)) : null;
-    if (!target && scrap.title) target = byTitle.get(keyTitle(scrap.title)) || null;
+    const {target,ambiguous}=selectScrapMergeTarget(rows,scrap);
     if (target) {
       target.sources = [...new Set([...(target.sources || []), 'scrap'])];
       if (!target.scrapUrl) target.scrapUrl = scrap.scrapUrl;
       if (!target.thumbnail && scrap.thumbnail) target.thumbnail = scrap.thumbnail;
       if (!target.appid && scrap.appid) {
-        target.appid = scrap.appid; target.steamUrl = scrap.steamUrl; target.storeUrl = scrap.storeUrl; byApp.set(String(scrap.appid), target);
+        target.appid = scrap.appid; target.steamUrl = scrap.steamUrl; target.storeUrl = scrap.storeUrl;
       }
       if(provenance)provenance.push({id:scrap.id,rowId:target.id,appid:sourceAppid,fingerprint,ambiguous});
       continue;
     }
     if(provenance)provenance.push({id:scrap.id,rowId:scrap.id,appid:sourceAppid,fingerprint,ambiguous});
     rows.push(scrap);
-    if (scrap.appid) byApp.set(String(scrap.appid), scrap);
-    if (scrap.title) byTitle.set(keyTitle(scrap.title), scrap);
   }
   return rows;
 }
