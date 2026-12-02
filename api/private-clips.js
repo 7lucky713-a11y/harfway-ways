@@ -1,3 +1,4 @@
+import {editorialMutation,guardEditorialMutation} from './_editorial-publication-mutation.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveCors, archiveDatabaseConfig, authorizeArchiveRequest } from './archive-core.js';
 
@@ -206,6 +207,7 @@ export default async function handler(req, res) {
         clips: await listClips(context.sql)
       });
     }
+    if(['POST','PATCH','DELETE'].includes(req.method))guardEditorialMutation(context.production);
     const body = parseBody(req);
     if (req.method === 'POST' || req.method === 'PATCH') {
       const item = await upsertClip(context.sql, body);

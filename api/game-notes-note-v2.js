@@ -1,3 +1,4 @@
+import {editorialMutation,guardEditorialMutation} from './_editorial-publication-mutation.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveCors, archiveDatabaseConfig, authorizeArchiveRequest } from './archive-core.js';
 import { normalizeNoteStoreUrl, safeNoteStoreUrl } from '../lib/note-store-link.js';
@@ -372,6 +373,7 @@ export default async function handler(req, res) {
     }
 
     if (req.method === 'POST' || req.method === 'PATCH') {
+      guardEditorialMutation(context.production);
       const body = parseBody(req);
       if (clean(body.entity, 20).toLowerCase() !== 'note') {
         return res.status(400).json({ ok: false, error: 'invalid_entity' });

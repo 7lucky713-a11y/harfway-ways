@@ -1,3 +1,4 @@
+import {editorialMutation,guardEditorialMutation} from './_editorial-publication-mutation.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveCors, archiveDatabaseConfig, authorizeArchiveRequest } from './archive-core.js';
 import { syncPublishedGlossary } from './game-glossary-publications.js';
@@ -482,6 +483,7 @@ export default async function handler(req, res) {
       });
     }
 
+    if(['POST','PATCH','DELETE'].includes(req.method))guardEditorialMutation(context.production);
     const body = parseBody(req);
     if (req.method === 'POST' || req.method === 'PATCH') {
       const item = await saveEntry(context.sql, body);

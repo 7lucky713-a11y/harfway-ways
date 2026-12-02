@@ -1,3 +1,4 @@
+import {editorialMutation,guardEditorialMutation} from './_editorial-publication-mutation.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveCors, archiveDatabaseConfig, authorizeArchiveRequest } from './archive-core.js';
 import { wordPublicPath, wordPublicSlug, slugifyPublic } from '../lib/game-public-seo.js';
@@ -174,9 +175,9 @@ export default async function handler(req,res){
     }
     await authorizeWrite(req,ctx.production);
     const body=parseBody(req),id=wordId(body.glossaryId||body.id||'');if(!id)return res.status(400).json({ok:false,error:'glossary_id_required'});
-    if(req.method==='POST'||req.method==='PATCH'){const item=await publishSnapshot(ctx.sql,id,body);return res.status(200).json({ok:true,item})}
-    if(req.method==='PUT'){const item=await saveUrlSettings(ctx.sql,id,body);return res.status(200).json({ok:true,item})}
-    if(req.method==='DELETE'){const removed=await unpublish(ctx.sql,id);return res.status(removed?200:404).json({ok:removed,removed})}
+    if(req.method==='POST'||req.method==='PATCH'){const item=await editorialMutation(ctx.production,()=>publishSnapshot(ctx.sql,id,body));return res.status(200).json({ok:true,item})}
+    if(req.method==='PUT'){const item=await editorialMutation(ctx.production,()=>saveUrlSettings(ctx.sql,id,body));return res.status(200).json({ok:true,item})}
+    if(req.method==='DELETE'){const removed=await editorialMutation(ctx.production,()=>unpublish(ctx.sql,id));return res.status(removed?200:404).json({ok:removed,removed})}
     return res.status(405).json({ok:false,error:'method_not_allowed'});
   }catch(error){console.error('[game-glossary-publications]',error?.message||error);return res.status(error?.status||500).json({ok:false,error:error?.message||'game_glossary_publication_failed',...(error?.details||{})})}
 }

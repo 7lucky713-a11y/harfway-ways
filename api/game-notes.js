@@ -1,3 +1,4 @@
+import {editorialMutation,guardEditorialMutation} from './_editorial-publication-mutation.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveCors, archiveDatabaseConfig, authorizeArchiveRequest } from './archive-core.js';
 import { ensureRegisteredMedia } from '../lib/media-asset-resolver.js';
@@ -518,6 +519,7 @@ export default async function handler(req, res) {
     const context = await databaseContext();
     await authorize(req, context.production);
     if (req.method === 'GET') return res.status(200).json({ ok: true, environment: context.production ? 'production' : (process.env.VERCEL_ENV || 'preview'), storage: context.storage, branchId: context.branchId, ...(await listAll(context.sql)) });
+    if(['POST','PATCH','DELETE'].includes(req.method))guardEditorialMutation(context.production);
     const body = parseBody(req);
     if (req.method === 'POST' || req.method === 'PATCH') {
       const entity = clean(body.entity, 20).toLowerCase();

@@ -1,3 +1,4 @@
+import {editorialMutation,guardEditorialMutation} from './_editorial-publication-mutation.js';
 import { archiveCors, authorizeArchiveRequest } from './archive-core.js';
 import { publicDatabaseContext } from '../lib/game-public-seo.js';
 import { loadPlayNotesPageSettings, savePlayNotesPageSettings } from '../lib/play-notes-page-settings.js';
@@ -20,7 +21,7 @@ export default async function handler(req,res){
     }
     const ctx=await publicDatabaseContext();
     const result=req.method==='GET'?await loadPlayNotesPageSettings(ctx.sql)
-      :await savePlayNotesPageSettings(ctx.sql,parseBody(req));
+      :await editorialMutation(ctx.production,()=>savePlayNotesPageSettings(ctx.sql,parseBody(req)));
     return res.status(200).json({ok:true,...result});
   }catch(error){
     console.error('[play-notes-page-settings]',error?.message||error);

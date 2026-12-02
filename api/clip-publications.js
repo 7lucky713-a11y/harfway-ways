@@ -1,3 +1,4 @@
+import {editorialMutation,guardEditorialMutation} from './_editorial-publication-mutation.js';
 import { archiveCors, authorizeArchiveRequest } from './archive-core.js';
 import { notePublicPath, notePublicSlug, publicDatabaseContext, slugifyPublic } from '../lib/game-public-seo.js';
 
@@ -157,10 +158,10 @@ export default async function handler(req,res){
     }
     const body=parseBody(req),id=clipId(body.clipId||body.id);
     if(req.method==='DELETE'){
-      const removed=await unpublish(ctx.sql,id);
+      const removed=await editorialMutation(ctx.production,()=>unpublish(ctx.sql,id));
       return res.status(removed?200:404).json({ok:removed,removed});
     }
-    const entry=req.method==='PUT'?await saveUrlSettings(ctx.sql,id,body):await publish(ctx.sql,id,body);
+    const entry=await editorialMutation(ctx.production,()=>req.method==='PUT'?saveUrlSettings(ctx.sql,id,body):publish(ctx.sql,id,body));
     return res.status(200).json({ok:true,entry});
   }catch(error){
     console.error('[clip-publications]',error?.message||error);
