@@ -4,7 +4,7 @@ export const SALES_SNAPSHOT_ID = 'runtime-sale-watch-live-v1';
 export const SALES_SNAPSHOT_URL = 'runtime://sale-watch/live-v1';
 export const SALES_SNAPSHOT_VERSION = 1;
 const READ_BODY = Symbol('snapshot_read_body');
-// Daily refresh at 06:07 JST; allow a two-hour buffer for delayed cron execution.
+// Daily refresh after WAYS sync at 06:10 JST; allow a two-hour buffer.
 export const SALES_PUBLIC_MAX_AGE_HOURS = 26;
 
 export function getDatabaseUrl() {
@@ -76,6 +76,25 @@ export async function readSnapshot() {
   return result;
 }
 
+// Reserve one attempt per JST day before any upstream work. The price body and
+// updated_at remain unchanged; reservation is retained on failure. No retry.
+export async function claimDailyAttempt(previous, day, startedAt) {
+  if (!previous || typeof previous[READ_BODY] !== 'string') throw Error('daily_claim_requires_existing_snapshot');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(startedAt))) throw Error('daily_claim_invalid');
+  const sql = getSql();
+  const rows = await sql`
+    UPDATE core.contents
+    SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+      'dailyAttemptDay', ${day}::text, 'dailyAttemptStartedAt', ${startedAt}::text)
+    WHERE id = ${SALES_SNAPSHOT_ID} AND content_type = 'sale_snapshot'
+      AND source = 'sale-watch' AND status = 'active'
+      AND body_text = ${previous[READ_BODY]}
+      AND COALESCE(metadata->>'dailyAttemptDay', '') < ${day}
+    RETURNING id
+  `;
+  return rows.length === 1;
+}
+
 export async function writeSnapshot(snapshot, metadata = {}, previous) {
   if(previous!==null && (typeof previous!=='object'||typeof previous[READ_BODY]!=='string'))throw Error('snapshot_write_precondition_required');
   const sql = getSql();
@@ -133,6 +152,8 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
     WHERE id = ${SALES_SNAPSHOT_ID}
       AND content_type = 'sale_snapshot' AND source = 'sale-watch' AND status = 'active'
       AND body_text = ${previous[READ_BODY]}
+      AND metadata->>'dailyAttemptDay' = ${metadata.dailyAttemptDay || ''}
+      AND metadata->>'dailyAttemptStartedAt' = ${metadata.dailyAttemptStartedAt || ''}
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');

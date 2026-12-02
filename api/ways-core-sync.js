@@ -48,17 +48,20 @@ async function fetchWays() {
   const key = text(process.env.WAYS_EDITOR_ADMIN_KEY, 1000);
   if (!key) throw new Error('WAYS_EDITOR_ADMIN_KEY_missing');
 
-  const response = await fetch(`${EDITOR_URL}/api/proxy?target=${encodeURIComponent('state')}`, {
-    cache: 'no-store',
-    headers: {
-      accept: 'application/json',
-      'x-showcase-admin-key': key
-    }
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data?.error || `editor_state_${response.status}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  let data;
+  try {
+    const response = await fetch(`${EDITOR_URL}/api/proxy?target=${encodeURIComponent('state')}`, {
+      cache: 'no-store', signal: controller.signal,
+      headers: { accept: 'application/json', 'x-showcase-admin-key': key }
+    });
+    data = await response.json();
+    if (!response.ok) throw new Error(data?.error || `editor_state_${response.status}`);
+    if (!Array.isArray(data?.state?.games)) throw new Error('editor_state_invalid');
+  } finally { clearTimeout(timer); }
 
-  return array(data?.state?.games)
+  return data.state.games
     .map(normalizeWay)
     .filter((game) => game.status === 'published' && game.videoUrl && game.steamAppId);
 }

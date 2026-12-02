@@ -1,3 +1,6 @@
+import waysCoreSync from './ways-core-sync.js';
+import salesCatalog from './sales-catalog.js';
+import { runDailyPreflight, jstDay, proofDailyPreflight } from '../lib/sale-daily-preflight.js';
 import { getDailyFanatical } from './fanatical-prices-public.js';
 import { resolveDailyArticle } from './article-steam-public.js';
 import { prepareDaily, proofSnapshot, resolveDailyCatalog } from '../lib/sale-daily-generator.js';
@@ -5,16 +8,14 @@ import { getSteamPrices } from './_steam-sale-core.js';
 import {
   emptySnapshot,
   readSnapshot,
+  claimDailyAttempt,
   writeSnapshot,
   snapshotSaleItems,
 } from './_sales-snapshot-store.js';
 
 export const config = { maxDuration: 300 };
 
-const PROD_BASE = process.env.SALE_WATCH_CATALOG_BASE || 'https://harfway-playback.vercel.app';
-const CATALOG_URL = `${PROD_BASE}/api/sales-catalog`;
 const MAX_DAILY_CATALOG_SIZE = 600;
-const CATALOG_TIMEOUT_MS = 15000;
 
 function productionCronAuthorized(req) {
   if (process.env.VERCEL_ENV !== 'production') return true;
@@ -33,22 +34,20 @@ function stableHash(value) {
   return hash >>> 0;
 }
 
+// In-process calls use this exact deployment and fresh database reads, never a
+// possibly stale cached public catalog or a separate HTTP function invocation.
+async function callLocal(handler, req) {
+  let status = 200, data;
+  const res = {setHeader(){}, status(code){status=code;return this;}, json(value){data=value;return this;}, end(value){data=value;return this;}};
+  await handler(req,res);
+  if(status!==200 || data?.ok!==true) throw Error(data?.error || 'local_handler_'+status);
+  return data;
+}
+
 async function fetchCatalog() {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CATALOG_TIMEOUT_MS);
-  try {
-    const response = await fetch(CATALOG_URL, {
-      headers: { accept: 'application/json', 'user-agent': 'HARF-WAY-Sale-Snapshot/1.0' },
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    if (!response.ok) throw new Error(`catalog_http_${response.status}`);
-    const data = await response.json();
-    if (!data?.ok || !Array.isArray(data.rows)) throw new Error('catalog_invalid');
-    return data;
-  } finally {
-    clearTimeout(timer);
-  }
+  const data = await callLocal(salesCatalog,{method:'GET',query:{},headers:{}});
+  if(!Array.isArray(data.rows)) throw Error('catalog_invalid');
+  return data;
 }
 
 function uniqueSteamRows(rows) {
@@ -80,11 +79,18 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();return res.status(200).json({ok:true,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();return res.status(preflight.ok?200:500).json({ok:preflight.ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight});}
 
   try {
-    // A failed read is not a missing row. Stop before any upstream work.
-    const existing = await readSnapshot();
+    const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
+    const preflight = await runDailyPreflight({
+      day:attemptDay, read:readSnapshot,
+      claim:previous=>claimDailyAttempt(previous,attemptDay,attemptStartedAt),
+      sync:()=>callLocal(waysCoreSync,{method:'GET',headers:req.headers||{},query:{}})
+    });
+    if(preflight.skipped) return res.status(200).json({ok:true,skipped:true,reason:'daily_attempt_already_claimed'});
+    const existing = preflight.existing;
+    if(Date.now()-startedAt>60000) throw Error('daily_sync_budget_exceeded');
     const catalog = await fetchCatalog();
     const complete=catalog.summary?.catalogComplete===true&&catalog.summary?.scrapsBackendOk===true;
     const degraded=!complete&&catalog.summary?.coreComplete===true&&catalog.summary?.scrapsBackendOk===false;
@@ -154,6 +160,9 @@ export default async function handler(req, res) {
 
     const saleItems = snapshotSaleItems(snapshot);
     const metadata = {
+      dailyAttemptDay:attemptDay,
+      dailyAttemptStartedAt:attemptStartedAt,
+      waysSyncApplied:preflight.sync.applied,
       catalogCount: catalogRows.length,
       checkedThisRun: selectedRows.length,
       successfulChecks,
@@ -189,7 +198,7 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('[sales-snapshot-refresh]', error?.message || error);
-    return res.status(error?.message==='sale_snapshot_write_conflict'?409:503).json({
+    return res.status(['sale_snapshot_write_conflict','daily_claim_conflict'].includes(error?.message)?409:503).json({
       ok: false,
       dryRun,
       error: String(error?.message || 'sale_snapshot_refresh_failed'),
