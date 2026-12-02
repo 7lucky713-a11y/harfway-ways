@@ -1,3 +1,4 @@
+import { commitSaleRelevantEdit } from './_sale-manual-reconcile.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
@@ -6,6 +7,7 @@ const STORE_SERVICES=new Set([
   'epic','gog','gamejolt','unityroom','novelgame','freem','official','web'
 ]);
 
+export const config = { maxDuration: 120 };
 function clean(value,max=4000){return String(value||'').trim().slice(0,max)}
 
 export default async function handler(req,res){
@@ -55,12 +57,20 @@ export default async function handler(req,res){
     if(deletable){
       const linkedRows=await sql`SELECT count(*)::int AS count FROM core.content_game_links WHERE game_id=${gameId}`;
       const articleLinks=Number(linkedRows[0]?.count||0);
-      await sql`DELETE FROM core.content_game_links WHERE game_id=${gameId}`;
-      await sql`UPDATE core.content_assets SET game_id=NULL WHERE game_id=${gameId}`;
-      await sql`DELETE FROM core.games WHERE id=${gameId}`;
+      const saleWatch=await commitSaleRelevantEdit(sql,[
+        sql`SELECT id FROM core.games WHERE id=${gameId} FOR UPDATE`,
+        sql`SELECT 1 / CASE WHEN EXISTS (
+          SELECT 1 FROM core.games WHERE id=${gameId} AND source_of_truth='archive-salvager'
+        ) AND NOT EXISTS (
+          SELECT 1 FROM core.game_refs WHERE game_id=${gameId} AND NOT (service=ANY(${[...STORE_SERVICES]}::text[]))
+        ) THEN 1 ELSE 0 END AS delete_scope_guard`,
+        sql`DELETE FROM core.content_game_links WHERE game_id=${gameId}`,
+        sql`UPDATE core.content_assets SET game_id=NULL WHERE game_id=${gameId}`,
+        sql`DELETE FROM core.games WHERE id=${gameId}`
+      ],[gameId],config.production);
       return res.status(200).json({
         ok:true,deletedGame:true,unlinkedOnly:false,gameId,title:game.title,
-        removedArticleLinks:articleLinks,removedRefs:refs.length,writeMode:config.mode
+        removedArticleLinks:articleLinks,removedRefs:refs.length,writeMode:config.mode,saleWatch
       });
     }
 
@@ -73,14 +83,14 @@ export default async function handler(req,res){
       });
     }
 
-    const contentRows=await sql`SELECT id,title,url FROM core.contents WHERE url=${articleUrl} LIMIT 1`;
-    const content=contentRows[0];
-    if(content){
-      await sql`DELETE FROM core.content_game_links WHERE content_id=${content.id} AND game_id=${gameId}`;
-    }
+    const saleWatch=await commitSaleRelevantEdit(sql,[
+      sql`DELETE FROM core.content_game_links WHERE game_id=${gameId} AND content_id IN (
+        SELECT id FROM core.contents WHERE url=${articleUrl} AND content_type='article' AND source='archive-salvager'
+      )`
+    ],[gameId],config.production);
     return res.status(200).json({
       ok:true,deletedGame:false,unlinkedOnly:true,gameId,title:game.title,
-      articleUrl,protectedRefs:nonStoreRefs.map(r=>r.service),writeMode:config.mode
+      articleUrl,protectedRefs:nonStoreRefs.map(r=>r.service),writeMode:config.mode,saleWatch
     });
   }catch(error){
     console.error('[archive-delete-game]',error);

@@ -1,3 +1,4 @@
+import { proofArticleDelta } from '../lib/sale-article-delta-proof.js';
 import { proofManualCoordinator } from '../lib/sale-manual-coordinator-proof.js';
 import { proofManualDelta } from '../lib/sale-manual-delta-proof.js';
 import waysCoreSync from './ways-core-sync.js';
@@ -81,7 +82,7 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta});}
 
   try {
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();

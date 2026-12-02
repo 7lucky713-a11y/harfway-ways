@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { getSql,markManualDirtyQuery,readSnapshot,saveManualDaily } from './_sales-snapshot-store.js';
+import { getSql,lockManualSnapshotQuery,markManualDirtyQuery,readSnapshot,saveManualDaily } from './_sales-snapshot-store.js';
 import { projectCoreRows } from './sales-catalog.js';
 import { executeManualDelta } from '../lib/sale-manual-delta.js';
 import { getSteamPrices } from './_steam-sale-core.js';
@@ -8,11 +8,16 @@ import { collectScopedChanges, reconcileDirtyDelta } from '../lib/sale-manual-co
 
 // For production only, the mutation and durable dirty marker are atomic.
 // Preview retains its existing isolated DB behavior; no live price work.
-export async function commitSaleRelevantEdit(sql,queries,gameIds,production){
+export async function commitSaleRelevantEdit(sql,queries,gameIds,production,{articleUrl=null}={}){
   if(!production){await sql.transaction(queries);return {status:'preview_not_connected'};}
   const revision=randomUUID();
-  const results=await sql.transaction([...queries,markManualDirtyQuery(sql,gameIds,revision)]);
-  if(results.at(-1)?.length!==1)return {status:'no_snapshot'};
+  // Serialize connected mutations on the existing snapshot row BEFORE reading old
+  // article links. The next statement sees the preceding committed edit.
+  // Reservation, old+new dirty IDs and all source writes roll back together.
+  const results=await sql.transaction([
+    lockManualSnapshotQuery(sql),markManualDirtyQuery(sql,gameIds,revision,articleUrl),...queries
+  ]);
+  if(results[1]?.length!==1)return {status:'no_snapshot'};
   try{
     return await reconcileDirtyDelta({revision,read:readSnapshot,load:loadScopedRows,
       execute:args=>executeManualDelta({...args,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+45000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+45000)}),

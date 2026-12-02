@@ -174,8 +174,13 @@ export function snapshotSaleItems(snapshot, maxAgeHours = SALES_PUBLIC_MAX_AGE_H
 
 // A source edit and this statement MUST commit in the same transaction.
 // Keep a bounded union of dirty IDs. 21 means overflow: daily full rebuild only.
-export function markManualDirtyQuery(sql,gameIds,revision) {
-  if (!Array.isArray(gameIds)||!gameIds.length||gameIds.length>20||gameIds.some(id=>typeof id!=='string'||!id||id.length>500)||typeof revision!=='string'||!revision)throw Error('manual_marker_invalid');
+export function lockManualSnapshotQuery(sql) {
+  return sql`SELECT id FROM core.contents WHERE id=${SALES_SNAPSHOT_ID}
+    AND content_type='sale_snapshot' AND source='sale-watch' AND status='active' FOR UPDATE`;
+}
+
+export function markManualDirtyQuery(sql,gameIds,revision,articleUrl=null) {
+  if (!Array.isArray(gameIds)||gameIds.length>100||(!gameIds.length&&!articleUrl)||gameIds.some(id=>typeof id!=='string'||!id||id.length>500)||typeof revision!=='string'||!revision||(articleUrl!==null&&(typeof articleUrl!=='string'||!articleUrl||articleUrl.length>4000)))throw Error('manual_marker_invalid');
   return sql`
     UPDATE core.contents
     SET metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object(
@@ -185,6 +190,9 @@ export function markManualDirtyQuery(sql,gameIds,revision) {
         FROM (SELECT DISTINCT x.id FROM (
           SELECT jsonb_array_elements_text(COALESCE(metadata->'manualDirtyIds','[]'::jsonb)) AS id
           UNION ALL SELECT unnest(${gameIds}::text[]) AS id
+          UNION ALL SELECT l.game_id AS id
+            FROM core.content_game_links l JOIN core.contents a ON a.id=l.content_id
+            WHERE a.url=${articleUrl} AND a.content_type='article' AND a.source='archive-salvager'
         ) x ORDER BY x.id LIMIT 21) d
       )
     )
