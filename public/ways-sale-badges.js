@@ -1,14 +1,9 @@
 (() => {
   // WAYS videos remain unfiltered. Only the price CTA is limited to confirmed sale offers.
-  const STEAM_API = '/api/steam-prices-public?appids=';
-  const FAN_API = '/api/fanatical-prices-public?appids=';
-  const BATCH_SIZE = 8;
-  const offers = new Map();
-  const queued = new Set();
-  const pending = new Set();
-  const watchedCards = new WeakSet();
-  let requestActive = false;
-  let batchTimer = null;
+  const DAILY_API='/api/sales-daily-public';
+  const watchedCards=new WeakSet();
+  let daily=null,requested=false;
+  const fresh=v=>Number.isFinite(Date.parse(v))&&Date.parse(v)<=Date.now()&&Date.now()-Date.parse(v)<=26*3600000;
   let paintQueued = false;
   let mobileObserver = null;
 
@@ -67,7 +62,8 @@
   function show(root) {
     if (!root) return;
     const id = steamId(root);
-    const deal = id && offers.get(id);
+    const s=daily?.prices?.[id],f=daily?.products?.[id];
+    const deal=id&&fresh(daily?.updatedAt)&&normalize(fresh(s?.checkedAt)&&isCurrent(s?.saleEndsAt)?s:null,fresh(f?.checkedAt)?f:null);
     const existing = root.querySelector('.hw-price-compare');
     if (!deal) { existing?.remove(); return; }
     const href = '/sales?appid=' + encodeURIComponent(id) + '&from=ways';
@@ -97,42 +93,11 @@
     }
   }
 
-  function enqueue(id) {
-    if (!/^\d{1,12}$/.test(id) || offers.has(id) || queued.has(id) || pending.has(id)) return;
-    queued.add(id);
-    if (batchTimer === null) batchTimer = setTimeout(flush, 90);
-  }
-
-  async function getPrices(endpoint, ids, key) {
-    const res = await fetch(endpoint + encodeURIComponent(ids.join(',')), { cache: 'default' });
-    if (!res.ok) throw new Error('price_http_' + res.status);
-    const data = await res.json();
-    if (!data.ok || data.currency && data.currency !== 'JPY') throw new Error('price_currency_or_source');
-    return data[key] || {};
-  }
-
-  async function flush() {
-    if (batchTimer !== null) { clearTimeout(batchTimer); batchTimer = null; }
-    if (requestActive || !queued.size) return;
-    const ids = [...queued].slice(0, BATCH_SIZE);
-    ids.forEach(id => { queued.delete(id); pending.add(id); });
-    requestActive = true;
-    try {
-      const [steamResult, fanResult] = await Promise.allSettled([
-        getPrices(STEAM_API, ids, 'prices'),
-        getPrices(FAN_API, ids, 'products')
-      ]);
-      const steamMap = steamResult.status === 'fulfilled' ? steamResult.value : {};
-      const fanMap = fanResult.status === 'fulfilled' ? fanResult.value : {};
-      ids.forEach(id => offers.set(id, normalize(steamMap[id], fanMap[id])));
-    } catch {
-      ids.forEach(id => offers.set(id, null));
-    } finally {
-      ids.forEach(id => pending.delete(id));
-      requestActive = false;
-      schedulePaint();
-      if (queued.size && batchTimer === null) batchTimer = setTimeout(flush, 100);
-    }
+  async function enqueue(id){
+    if(!/^\d{1,12}$/.test(id)||requested)return;
+    requested=true;
+    try{const r=await fetch(DAILY_API),j=await r.json();if(r.ok&&j.ok&&!j.preview&&j.schema==='sale-watch-daily-v1'&&fresh(j.updatedAt))daily=j;}catch{}
+    schedulePaint();
   }
 
   function observeMobile(card) {

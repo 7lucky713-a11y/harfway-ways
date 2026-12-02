@@ -1,0 +1,31 @@
+// Separate explicitly scoped credentials; never use weekly draft or media credentials.
+import { S3Client,GetObjectCommand,PutObjectCommand } from '@aws-sdk/client-s3';
+import { PUBLICATION_MAX_BYTES } from '../lib/sale-publication.js';
+const KEY='publication/sale-watch/v1/current.json';
+export function createPublicationStorage(){
+ if(process.env.VERCEL_ENV!=='production'||process.env.SALE_PUBLICATION_ENABLED!=='1')throw Error('publication_storage_disabled');
+ const accountId=process.env.SALE_PUBLICATION_R2_ACCOUNT_ID,accessKeyId=process.env.SALE_PUBLICATION_R2_ACCESS_KEY_ID,
+ secretAccessKey=process.env.SALE_PUBLICATION_R2_SECRET_ACCESS_KEY,bucket=process.env.SALE_PUBLICATION_R2_BUCKET;
+ if(!/^[a-f0-9]{32}$/i.test(accountId||'')||!accessKeyId||!secretAccessKey||!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket||''))throw Error('publication_storage_not_configured');
+ const client=new S3Client({region:'auto',endpoint:'https://'+accountId+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
+ async function run(command,consume){
+   const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
+   try{return await consume(await client.send(command,{abortSignal:c.signal}),c.signal)}finally{clearTimeout(t)}
+ }
+ return {
+   async readVersion(){
+     return run(new GetObjectCommand({Bucket:bucket,Key:KEY}),async out=>{
+       if(!out.Body||!out.ETag||Number(out.ContentLength)>PUBLICATION_MAX_BYTES){out.Body?.destroy?.();throw Error('publication_object_invalid');}
+       const chunks=[];let size=0;
+       for await(const part of out.Body){const b=Buffer.from(part);size+=b.length;if(size>PUBLICATION_MAX_BYTES){out.Body.destroy?.();throw Error('publication_size_limit');}chunks.push(b);}
+       return {raw:Buffer.concat(chunks).toString('utf8'),etag:out.ETag};
+     });
+   },
+   // Not exposed through a public route. Call only after a verified publication protocol.
+   async putConditional(raw,expectedETag){
+     if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>PUBLICATION_MAX_BYTES||!(expectedETag===null||typeof expectedETag==='string'&&expectedETag))throw Error('publication_write_precondition');
+     return run(new PutObjectCommand({Bucket:bucket,Key:KEY,Body:raw,ContentType:'application/json; charset=utf-8',CacheControl:'no-store',
+       ...(expectedETag===null?{IfNoneMatch:'*'}:{IfMatch:expectedETag})}),async out=>{if(!out.ETag)throw Error('publication_write_unconfirmed');return out.ETag;});
+   }
+ };
+}
