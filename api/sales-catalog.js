@@ -199,20 +199,9 @@ function mergeScraps(coreRows, scrapRows) {
   return rows;
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
-  res.setHeader('X-Robots-Tag', 'index, follow');
-  if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
-  try {
-    let refsOk=true,articlesOk=true;
-    const [games, contentRefs, salvagedArticles, scraps] = await Promise.all([
-      fetchCoreGames(),
-      fetchContentRefs().catch(error => { refsOk=false; console.error('[sales-catalog] content refs query failed', error?.message || error); return new Map(); }),
-      fetchSalvagedArticles().catch(error => { articlesOk=false; console.error('[sales-catalog] salvaged article query failed', error?.message || error); return new Map(); }),
-      fetchScraps()
-    ]);
-    const coreRows = games.map(game => {
+// Shared daily and manual projection, with the same source rules.
+export function projectCoreRows(games,contentRefs,salvagedArticles) {
+    return games.map(game => {
       const gameId = String(game.id || '');
       const enrichedGame = { ...game, refs: [...asArray(game.refs), ...asArray(contentRefs.get(gameId))] };
       const storeUrl = String(enrichedGame.storeUrl || '');
@@ -231,6 +220,21 @@ export default async function handler(req, res) {
         playlists: playlistMeta.map(meta => String(meta?.playlist_id || '')).filter(Boolean), scrapUrl
       };
     });
+ }
+export default async function handler(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  res.setHeader('X-Robots-Tag', 'index, follow');
+  if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
+  try {
+    let refsOk=true,articlesOk=true;
+    const [games, contentRefs, salvagedArticles, scraps] = await Promise.all([
+      fetchCoreGames(),
+      fetchContentRefs().catch(error => { refsOk=false; console.error('[sales-catalog] content refs query failed', error?.message || error); return new Map(); }),
+      fetchSalvagedArticles().catch(error => { articlesOk=false; console.error('[sales-catalog] salvaged article query failed', error?.message || error); return new Map(); }),
+      fetchScraps()
+    ]);
+    const coreRows = projectCoreRows(games,contentRefs,salvagedArticles);
     const rows = mergeScraps(coreRows, scraps.rows);
     const sourceCounts = {};
     for (const row of rows) for (const source of row.sources || []) sourceCounts[source] = (sourceCounts[source] || 0) + 1;

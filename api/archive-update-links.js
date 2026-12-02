@@ -1,7 +1,9 @@
+import { commitSaleRelevantEdit } from './_sale-manual-reconcile.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 import { normalizeGameLinks, choosePrimaryLink } from './game-link-utils.js';
 
+export const config = { maxDuration: 120 };
 function clean(value,max=4000){return String(value||'').trim().slice(0,max)}
 
 export default async function handler(req,res){
@@ -49,36 +51,25 @@ export default async function handler(req,res){
       });
     }
 
-    await sql`
+    const queries=[sql`
       DELETE FROM core.game_refs
       WHERE game_id=${gameId}
         AND service IN ('steam','nintendo','playstation','xbox','itch','dlsite','booth','google_play','app_store','epic','gog','gamejolt','unityroom','novelgame','freem','official','web')
-    `;
-
-    for(const link of links){
-      await sql`
-        INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
-        VALUES (
-          ${link.service},${link.externalId},${gameId},${link.url},
-          ${JSON.stringify({source:'game-links-editor',label:link.label,name:link.name||'',primary:!!link.primary})}::jsonb,
-          now()
-        )
-        ON CONFLICT (service,external_id) DO UPDATE SET
-          game_id=EXCLUDED.game_id,
-          external_url=EXCLUDED.external_url,
-          metadata=EXCLUDED.metadata,
-          updated_at=now()
-      `;
-    }
-
-    await sql`UPDATE core.games SET store_url=${primary?.url||''},updated_at=now() WHERE id=${gameId}`;
+    `];
+    for(const link of links)queries.push(sql`
+      INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
+      VALUES (${link.service},${link.externalId},${gameId},${link.url},
+        ${JSON.stringify({source:'game-links-editor',label:link.label,name:link.name||'',primary:!!link.primary})}::jsonb,now())
+    `);
+    queries.push(sql`UPDATE core.games SET store_url=${primary?.url||''},updated_at=now() WHERE id=${gameId}`);
+    const saleWatch=await commitSaleRelevantEdit(sql,queries,[gameId],config.production);
     const updated=await sql`SELECT id,title,store_url,updated_at FROM core.games WHERE id=${gameId} LIMIT 1`;
     const refs=await sql`
       SELECT service,external_id,external_url,metadata,updated_at
       FROM core.game_refs WHERE game_id=${gameId}
       ORDER BY COALESCE((metadata->>'primary')::boolean,false) DESC,service,updated_at DESC
     `;
-    return res.status(200).json({ok:true,updated:true,writeMode:config.mode,game:updated[0],links:refs});
+    return res.status(200).json({ok:true,updated:true,writeMode:config.mode,game:updated[0],links:refs,saleWatch});
   }catch(error){
     console.error('[archive-update-links]',error);
     return res.status(500).json({ok:false,error:'archive_update_links_failed'});

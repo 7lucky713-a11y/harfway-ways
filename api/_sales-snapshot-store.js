@@ -90,6 +90,7 @@ export async function claimDailyAttempt(previous, day, startedAt) {
       AND source = 'sale-watch' AND status = 'active'
       AND body_text = ${previous[READ_BODY]}
       AND COALESCE(metadata->>'dailyAttemptDay', '') < ${day}
+      AND COALESCE(metadata->>'manualRevision','') = ${previous.metadata?.manualRevision||''}
     RETURNING id
   `;
   return rows.length === 1;
@@ -154,6 +155,7 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
       AND body_text = ${previous[READ_BODY]}
       AND metadata->>'dailyAttemptDay' = ${metadata.dailyAttemptDay || ''}
       AND metadata->>'dailyAttemptStartedAt' = ${metadata.dailyAttemptStartedAt || ''}
+      AND COALESCE(metadata->>'manualRevision','') = ${previous.metadata?.manualRevision||''}
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');
@@ -168,4 +170,43 @@ export function snapshotSaleItems(snapshot, maxAgeHours = SALES_PUBLIC_MAX_AGE_H
       return Number.isFinite(checked) && checked >= cutoff;
     })
     .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ja'));
+}
+
+// A source edit and this statement MUST commit in the same transaction.
+// Keep a bounded union of dirty IDs. 21 means overflow: daily full rebuild only.
+export function markManualDirtyQuery(sql,gameIds,revision) {
+  if (!Array.isArray(gameIds)||!gameIds.length||gameIds.length>20||gameIds.some(id=>typeof id!=='string'||!id||id.length>500)||typeof revision!=='string'||!revision)throw Error('manual_marker_invalid');
+  return sql`
+    UPDATE core.contents
+    SET metadata=COALESCE(metadata,'{}'::jsonb) || jsonb_build_object(
+      'manualRevision', ${revision}::text,
+      'manualDirtyIds', (
+        SELECT COALESCE(jsonb_agg(d.id ORDER BY d.id),'[]'::jsonb)
+        FROM (SELECT DISTINCT x.id FROM (
+          SELECT jsonb_array_elements_text(COALESCE(metadata->'manualDirtyIds','[]'::jsonb)) AS id
+          UNION ALL SELECT unnest(${gameIds}::text[]) AS id
+        ) x ORDER BY x.id LIMIT 21) d
+      )
+    )
+    WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+    RETURNING id
+  `;
+}
+
+// Preserve daily generation time, legacy state, and daily-attempt reservation.
+// Match both the exact body and the mutation revision; no automatic retry.
+export async function saveManualDaily(previous,daily,revision) {
+  if (!previous||typeof previous[READ_BODY]!=='string'||!revision||previous.metadata?.manualRevision!==revision)throw Error('manual_delta_precondition');
+  const sql=getSql();
+  const rows=await sql`
+    UPDATE core.contents SET
+      body_text=jsonb_set(body_text::jsonb,'{daily}',${JSON.stringify(daily)}::jsonb,false)::text,
+      metadata=metadata || jsonb_build_object('manualDirtyIds','[]'::jsonb,'manualDeltaUpdatedAt',now()::text)
+    WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+      AND body_text=${previous[READ_BODY]} AND metadata->>'manualRevision'=${revision}
+      AND COALESCE(metadata->>'dailyAttemptDay','')=${previous.metadata?.dailyAttemptDay||''}
+      AND COALESCE(metadata->>'dailyAttemptStartedAt','')=${previous.metadata?.dailyAttemptStartedAt||''}
+    RETURNING id
+  `;
+  if(rows.length!==1)throw Error('manual_delta_write_conflict');
 }

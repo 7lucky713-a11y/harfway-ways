@@ -1,6 +1,8 @@
+import { commitSaleRelevantEdit } from './_sale-manual-reconcile.js';
 import { neon } from '@neondatabase/serverless';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
+export const config = { maxDuration: 120 };
 function clean(value,max=4000){return String(value||'').trim().slice(0,max)}
 function steamAppId(url=''){
   if(!url)return '';
@@ -82,20 +84,15 @@ export default async function handler(req,res){
       ORDER BY updated_at DESC
     `;
 
-    await sql`UPDATE core.games SET store_url=${canonical},updated_at=now() WHERE id=${gameId}`;
-    await sql`DELETE FROM core.game_refs WHERE service='steam' AND game_id=${gameId}`;
-
-    if(appId){
-      await sql`
-        INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
-        VALUES ('steam',${appId},${gameId},${canonical},${JSON.stringify({source:'archive-salvager-manual-edit'})}::jsonb,now())
-        ON CONFLICT (service,external_id) DO UPDATE SET
-          game_id=EXCLUDED.game_id,
-          external_url=EXCLUDED.external_url,
-          metadata=EXCLUDED.metadata,
-          updated_at=now()
-      `;
-    }
+    const queries=[
+      sql`UPDATE core.games SET store_url=${canonical},updated_at=now() WHERE id=${gameId}`,
+      sql`DELETE FROM core.game_refs WHERE service='steam' AND game_id=${gameId}`
+    ];
+    if(appId)queries.push(sql`
+      INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
+      VALUES ('steam',${appId},${gameId},${canonical},${JSON.stringify({source:'archive-salvager-manual-edit'})}::jsonb,now())
+    `);
+    const saleWatch=await commitSaleRelevantEdit(sql,queries,[gameId],config.production);
 
     const updated=await sql`
       SELECT id,title,store_url,article_url,category,status,source_of_truth,updated_at
@@ -110,7 +107,8 @@ export default async function handler(req,res){
       game:updated[0]||null,
       steamAppId:appId||null,
       previous:{storeUrl:previousStoreUrl,refs:previousRefs},
-      cleared:!appId
+      cleared:!appId,
+      saleWatch
     });
   }catch(error){
     console.error('[archive-update-store]',error);
