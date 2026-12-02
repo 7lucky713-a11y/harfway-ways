@@ -103,7 +103,7 @@ export default async function handler(req, res) {
     const preflight = await runDailyPreflight({
       day:attemptDay, read:readSnapshot,
       claim:previous=>claimDailyAttempt(previous,attemptDay,attemptStartedAt),
-      sync:async previous=>{await publicationSession.beforeSync();return runDailyWaysSync(previous,attemptDay,attemptStartedAt);}
+      sync:async previous=>{await publicationSession.beforeSync(previous);return runDailyWaysSync(previous,attemptDay,attemptStartedAt);}
     });
     if(preflight.skipped) return res.status(200).json({ok:true,skipped:true,reason:'daily_attempt_already_claimed'});
     const existing = preflight.existing;
