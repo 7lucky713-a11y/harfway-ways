@@ -1,0 +1,2 @@
+# A10 bounded R2 real connection proof
+Preview-only branch; exact bucket harf-way-publication; random unique synthetic test key under __infra-proof/a10/; 12 checks incl cleanup. Build-only; no public mutation endpoint. No Neon reads or source publication. No production flags. No secrets in logs. MaxAttempts 1, 8s per operation. Delete only unique attempted key, verify explicit missing. Ambiguous network failure can leave residual object; inspect unique prefix if cleanup fails. This branch must never merge into production. Production adapter remains separate and off.
