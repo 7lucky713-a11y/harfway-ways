@@ -1,4 +1,6 @@
 import { proofWaysEditorEvent } from '../lib/sale-ways-editor-event-proof.js';
+import { assertScrapContinuity } from '../lib/sale-scrap-source.js';
+import { proofScrapSource } from '../lib/sale-scrap-source-proof.js';
 import { proofWaysSyncPolicy } from '../lib/sale-ways-sync-policy-proof.js';
 import { proofWaysDelta } from '../lib/sale-ways-delta-proof.js';
 import { proofArticleDelta } from '../lib/sale-article-delta-proof.js';
@@ -85,7 +87,7 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const dryRun = process.env.VERCEL_ENV !== 'production';
   // No real database or provider calls in preview.
-  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent});}
+  if(dryRun){const fixture=proofSnapshot();const preflight=await proofDailyPreflight();const manualDelta=await proofManualDelta();const coordinator=await proofManualCoordinator();const articleDelta=await proofArticleDelta();const waysDelta=await proofWaysDelta();const waysSyncPolicy=await proofWaysSyncPolicy();const editorEvent=await proofWaysEditorEvent();const scrapSource=await proofScrapSource();const ok=preflight.ok&&manualDelta.ok&&coordinator.ok&&articleDelta.ok&&waysDelta.ok&&waysSyncPolicy.ok&&editorEvent.ok&&scrapSource.ok;return res.status(ok?200:500).json({ok,dryRun:true,source:'synthetic-only',dailyCount:fixture.daily.rows.length,preflight,manualDelta,coordinator,articleDelta,waysDelta,waysSyncPolicy,editorEvent,scrapSource});}
 
   try {
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
@@ -101,6 +103,9 @@ export default async function handler(req, res) {
     const complete=catalog.summary?.catalogComplete===true&&catalog.summary?.scrapsBackendOk===true;
     const degraded=!complete&&catalog.summary?.coreComplete===true&&catalog.summary?.scrapsBackendOk===false;
     if(!complete&&(!degraded||!existing))throw Error('catalog_incomplete');
+    // Check continuity before starting any provider requests. The upstream's
+    // self-reported total can agree with an incomplete set.
+    const scrapChanges=complete?assertScrapContinuity(existing.metadata?.scrapSourceIndex,catalog.scrapIndex):null;
 
     // Legacy Steam snapshot scope remains unchanged. Add resolved IDs only to this daily run.
     const catalogRows = uniqueSteamRows(catalog.rows);
@@ -168,6 +173,8 @@ export default async function handler(req, res) {
     const metadata = {
       manualRevision:existing.metadata?.manualRevision||'',
       waysUnlinkedIds:preflight.sync.unlinked,
+      ...(dailyStatus==='updated'?{scrapSourceIndex:catalog.scrapIndex}:existing.metadata?.scrapSourceIndex?{scrapSourceIndex:existing.metadata.scrapSourceIndex}:{}),
+      scrapSourceChangeCount:scrapChanges?scrapChanges.added.length+scrapChanges.changed.length:null,
       waysStateRevision:existing.metadata?.waysStateRevision||'',
       waysEventClaimRevision:existing.metadata?.waysEventClaimRevision||'',
       waysDirtyIds:dailyStatus==='updated'?[]:(existing.metadata?.waysDirtyIds||[]),

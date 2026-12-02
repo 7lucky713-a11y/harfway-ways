@@ -1,4 +1,6 @@
 import { filterVerifiedWays } from '../lib/sale-ways-delta.js';
+import { createHash } from 'node:crypto';
+import { validateScrapsEnvelope } from '../lib/sale-scrap-source.js';
 import { neon } from '@neondatabase/serverless';
 import coreGamesHandler from './core/games.js';
 import { steamAppIdFromUrl } from './_steam-sale-core.js';
@@ -145,7 +147,7 @@ async function fetchScraps() {
     });
     if (!response.ok) throw new Error(`scraps_http_${response.status}`);
     const payload = await response.json();
-    const rawRows = unwrapScraps(payload);
+    const rawRows = validateScrapsEnvelope(payload);
     const rows = rawRows.map(normalizeScrap).filter(row => row.title || row.appid);
     return { ok: true, rows, rawCount: rawRows.length };
   } catch (error) {
@@ -177,11 +179,18 @@ function thumbnailFromRefs(game) {
   return '';
 }
 function keyTitle(value) { return String(value || '').trim().toLocaleLowerCase('ja-JP').replace(/[\s\u3000]+/g, ' '); }
-function mergeScraps(coreRows, scrapRows) {
+function mergeScraps(coreRows, scrapRows, provenance=null) {
   const rows = coreRows.map(row => ({ ...row, sources: [...new Set(row.sources || [])] }));
   const byApp = new Map(rows.filter(r => r.appid).map(r => [String(r.appid), r]));
   const byTitle = new Map(rows.filter(r => r.title).map(r => [keyTitle(r.title), r]));
   for (const scrap of scrapRows) {
+    // Capture identity before merging mutates a standalone scrap row.
+    const sourceAppid=String(scrap.appid||'');
+    const fingerprint=provenance?createHash('sha256').update(JSON.stringify(scrap)).digest('hex'):'';
+    const appCandidates=provenance&&sourceAppid?rows.filter(r=>String(r.appid||'')===sourceAppid):[];
+    const titleCandidates=provenance&&scrap.title?rows.filter(r=>keyTitle(r.title)===keyTitle(scrap.title)):[];
+    const ambiguous=appCandidates.length>1||titleCandidates.length>1||
+      Boolean(sourceAppid&&titleCandidates.some(r=>r.appid&&String(r.appid)!==sourceAppid));
     let target = scrap.appid ? byApp.get(String(scrap.appid)) : null;
     if (!target && scrap.title) target = byTitle.get(keyTitle(scrap.title)) || null;
     if (target) {
@@ -191,8 +200,10 @@ function mergeScraps(coreRows, scrapRows) {
       if (!target.appid && scrap.appid) {
         target.appid = scrap.appid; target.steamUrl = scrap.steamUrl; target.storeUrl = scrap.storeUrl; byApp.set(String(scrap.appid), target);
       }
+      if(provenance)provenance.push({id:scrap.id,rowId:target.id,appid:sourceAppid,fingerprint,ambiguous});
       continue;
     }
+    if(provenance)provenance.push({id:scrap.id,rowId:scrap.id,appid:sourceAppid,fingerprint,ambiguous});
     rows.push(scrap);
     if (scrap.appid) byApp.set(String(scrap.appid), scrap);
     if (scrap.title) byTitle.set(keyTitle(scrap.title), scrap);
@@ -240,7 +251,8 @@ export default async function handler(req, res, internal=null) {
     const coreRows=internal?.verifiedWays
       ?projectCoreRows(filterVerifiedWays(games.map(g=>({...g,refs:[...asArray(g.refs),...asArray(contentRefs.get(g.id))]})),internal.verifiedWays,internal.unlinked),new Map(),salvagedArticles)
       :projectCoreRows(games,contentRefs,salvagedArticles);
-    const rows = mergeScraps(coreRows, scraps.rows);
+    const scrapIndex=internal&&scraps.ok?[]:null;
+    const rows = mergeScraps(coreRows, scraps.rows,scrapIndex);
     const sourceCounts = {};
     for (const row of rows) for (const source of row.sources || []) sourceCounts[source] = (sourceCounts[source] || 0) + 1;
     const steamLinked = rows.filter(row => row.appid).length;
@@ -257,7 +269,8 @@ export default async function handler(req, res, internal=null) {
         total: rows.length, steamLinked, articleRows: articleRows.length, articleWithoutSteam,
         scrapRows: scrapRows.length, scrapSteamLinked, scrapsBackendRaw: scraps.rawCount, scrapsBackendOk: scraps.ok, sourceCounts
       },
-      rows
+      rows,
+      ...(scrapIndex?{scrapIndex}:{})
     });
   } catch (error) {
     console.error('[sales-catalog]', error?.message || error);
