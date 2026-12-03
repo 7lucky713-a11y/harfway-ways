@@ -21,6 +21,9 @@ function labelsOf(game) {
   return [...new Set([...explicit, ...fromMarkers].map(v => String(v || '').trim()).filter(Boolean))];
 }
 
+export function normalizeDefinitions(rows){
+ return rows.map(row=>({id:String(row?.id||''),key:String(row?.metadata?.key||row?.title||'').trim(),name:String(row?.title||'').trim(),description:String(row?.excerpt||'').trim()})).filter(row=>row.key&&row.name);
+}
 async function loadDefinitions() {
   const url = databaseUrl();
   if (!url) return [];
@@ -34,12 +37,7 @@ async function loadDefinitions() {
         AND status = 'active'
       ORDER BY updated_at DESC
     `;
-    return rows.map(row => ({
-      id: String(row?.id || ''),
-      key: String(row?.metadata?.key || row?.title || '').trim(),
-      name: String(row?.title || '').trim(),
-      description: String(row?.excerpt || '').trim()
-    })).filter(row => row.key && row.name);
+    return normalizeDefinitions(rows);
   } catch (error) {
     console.warn('[ways-labels] definitions unavailable', error?.message || error);
     return [];

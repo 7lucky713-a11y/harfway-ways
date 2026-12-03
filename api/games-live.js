@@ -1,4 +1,5 @@
-import { loadLabelCatalog } from './ways-labels.js';
+import { loadLabelCatalog, buildLabelCatalog, normalizeDefinitions } from './ways-labels.js';
+import {localCoreBundleAvailable,loadCoreLabelBundle} from './_ways-core-label-bundle.js';
 import staticGamesHandler from './games.js';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
@@ -135,13 +136,7 @@ function uniqueMap(items, keyFn) {
   return out;
 }
 
-async function mergeCoreMetadata(entries) {
-  try {
-    const response = await fetch(`${CORE_API_URL}?limit=500`, { method: 'GET', cache: 'no-store', headers: { accept: 'application/json' } });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data?.ok || !Array.isArray(data.games)) throw new Error(`core_api_${response.status}`);
-
-    const games = data.games;
+export function mergeCoreRows(entries,games,version='0.3') {
     const byId = new Map(games.map(game => [String(game?.id || ''), game]));
     const bySteam = uniqueMap(games, coreSteam);
     const byStore = uniqueMap(games, game => normalizedStore(game?.storeUrl));
@@ -171,7 +166,14 @@ async function mergeCoreMetadata(entries) {
       };
     });
 
-    return { entries: merged, core: { ok: true, matched, total: entries.length, version: String(data.version || ''), methods } };
+    return { entries: merged, core: { ok: true, matched, total: entries.length, version: String(version || ''), methods } };
+}
+async function mergeCoreMetadata(entries){
+  try{
+    const response=await fetch(`${CORE_API_URL}?limit=500`,{method:'GET',cache:'no-store',headers:{accept:'application/json'}});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||!data?.ok||!Array.isArray(data.games))throw Error(`core_api_${response.status}`);
+    return mergeCoreRows(entries,data.games,data.version);
   } catch (error) {
     console.warn('[ways-games-live] core unavailable; keeping editor metadata:', error?.message || error);
     return { entries, core: { ok: false, matched: 0, total: entries.length, fallback: true } };
@@ -185,10 +187,21 @@ export default async function handler(req, res) {
   try {
     const editor = await fetchEditorGames();
     const includeLabels=req.query?.includeLabels==='1';
-    const [{ entries, core },labelCatalog] = await Promise.all([
-      mergeCoreMetadata(editor.entries),
-      includeLabels?loadLabelCatalog(editor.games).catch(()=>({ok:false,error:'labels_unavailable'})):Promise.resolve(null)
-    ]);
+    let merged,labelCatalog=null;
+    if(includeLabels&&localCoreBundleAvailable()){
+      try{
+        const bundle=await loadCoreLabelBundle();
+        merged=mergeCoreRows(editor.entries,bundle.games);
+        labelCatalog=buildLabelCatalog(editor.games,normalizeDefinitions(bundle.definitions));
+      }catch(error){
+        console.warn('[ways-games-live] combined core and labels unavailable');
+        merged={entries:editor.entries,core:{ok:false,matched:0,total:editor.entries.length,fallback:true}};
+        labelCatalog=buildLabelCatalog(editor.games,[]);
+      }
+    }else{
+      [merged,labelCatalog]=await Promise.all([mergeCoreMetadata(editor.entries),includeLabels?loadLabelCatalog(editor.games).catch(()=>({ok:false,error:'labels_unavailable'})):Promise.resolve(null)]);
+    }
+    const {entries,core}=merged;
     const shuffledEntries = shuffleEntries(entries);
     return res.status(200).json({ ok: true, source: core.ok ? 'playback-editor-live+shared-content-core' : 'playback-editor-live', core, entries: shuffledEntries, count: shuffledEntries.length, ...(includeLabels?{labelCatalog}:{}) });
   } catch (error) {
