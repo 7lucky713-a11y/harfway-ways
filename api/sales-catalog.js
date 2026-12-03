@@ -135,9 +135,9 @@ function normalizeScrap(raw, index) {
   };
 }
 
-async function fetchScraps() {
+async function fetchScraps(timeoutMs=8000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(SCRAPS_BACKEND_URL, {
       headers: { accept: 'application/json', 'user-agent': 'HARF-WAY-Sale-Watch/1.0' }, signal: controller.signal, cache: 'no-store'
@@ -199,7 +199,7 @@ function mergeScraps(coreRows, scrapRows) {
   return rows;
 }
 
-export default async function handler(req, res) {
+export default async function handler(req, res, internal=null) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
   res.setHeader('X-Robots-Tag', 'index, follow');
@@ -210,7 +210,7 @@ export default async function handler(req, res) {
       fetchCoreGames(),
       fetchContentRefs().catch(error => { refsOk=false; console.error('[sales-catalog] content refs query failed', error?.message || error); return new Map(); }),
       fetchSalvagedArticles().catch(error => { articlesOk=false; console.error('[sales-catalog] salvaged article query failed', error?.message || error); return new Map(); }),
-      fetchScraps()
+      fetchScraps(internal?.dailyRefresh===true?20000:8000)
     ]);
     const coreRows = games.map(game => {
       const gameId = String(game.id || '');

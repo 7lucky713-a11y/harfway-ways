@@ -36,16 +36,16 @@ function stableHash(value) {
 
 // In-process calls use this exact deployment and fresh database reads, never a
 // possibly stale cached public catalog or a separate HTTP function invocation.
-async function callLocal(handler, req) {
+async function callLocal(handler, req, internal=null) {
   let status = 200, data;
   const res = {setHeader(){}, status(code){status=code;return this;}, json(value){data=value;return this;}, end(value){data=value;return this;}};
-  await handler(req,res);
+  await handler(req,res,internal);
   if(status!==200 || data?.ok!==true) throw Error(data?.error || 'local_handler_'+status);
   return data;
 }
 
 async function fetchCatalog() {
-  const data = await callLocal(salesCatalog,{method:'GET',query:{},headers:{}});
+  const data = await callLocal(salesCatalog,{method:'GET',query:{},headers:{}},{dailyRefresh:true});
   if(!Array.isArray(data.rows)) throw Error('catalog_invalid');
   return data;
 }
