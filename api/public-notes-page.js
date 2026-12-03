@@ -1,3 +1,4 @@
+import {relatedWaysEntries} from '../lib/related-ways-entries.js';
 import gamesLiveHandler from './games-live.js';
 import { DEFAULT_PLAY_NOTES_PAGE_SETTINGS, loadPlayNotesPageSettings } from '../lib/play-notes-page-settings.js';
 import { absoluteUrl, escapeHtml, excerpt, formatJapaneseDate, isoDate, listPublicNotes, listPublicWords, notePublicPath, notePublicSlug, publicDatabaseContext, publicNoteId, safeUrl, seoHead } from '../lib/game-public-seo.js';
@@ -75,7 +76,7 @@ function mediaHtml(ways){
 async function loadPublicMediaAssets(sql,ids=[]){
  const wanted=[...new Set((ids||[]).map(x=>String(x||'').trim()).filter(Boolean).map(x=>x.startsWith('media-asset:')?x:`media-asset:${x}`))].slice(0,24);
  if(!wanted.length)return[];
- const rows=await sql`SELECT id,title,status,metadata FROM core.contents WHERE source='harfway-media-library' AND content_type='media_asset' AND status<>'archived'`;
+ const rows=await sql`SELECT id,title,status,metadata FROM core.contents WHERE source='harfway-media-library' AND content_type='media_asset' AND status<>'archived' AND id=ANY(${wanted}::text[])`;
  const byId=new Map(rows.map(row=>[String(row.id),row]));
  return wanted.map(id=>byId.get(id)).filter(Boolean).map(row=>{const m=row.metadata&&typeof row.metadata==='object'?row.metadata:{};return{id:String(row.id),name:row.title||m.originalName||'',kind:String(m.kind||''),alt:String(m.alt||''),caption:String(m.caption||''),mimeType:String(m.mimeType||'')}});
 }
@@ -152,8 +153,7 @@ async function handler(req,res){
   if(queryValue(req.query?.note)||legacyNote||requestedSlug||routePart!==canonicalSlug)return redirect(res,noteUrl(note,demo));
   const words=demo?[]:await listPublicWords(ctx.sql);
   const relatedWords=words.filter(w=>Array.isArray(w.relatedPublicNoteIds)&&w.relatedPublicNoteIds.includes(note.id));
-  const waysCatalog=demo?[]:await loadWays(req);
-  const ways=(note.relatedWaysIds||[]).map(id=>waysCatalog.find(item=>String(item.id)===String(id))).filter(Boolean);
+  const ways=demo?[]:await relatedWaysEntries(note.relatedWaysIds,()=>loadWays(req));
   const publicMedia=demo?[]:await loadPublicMediaAssets(ctx.sql,note.mediaAssetIds||[]);
   const relatedNotes=notes.filter(n=>n.id!==note.id&&n.gameName&&n.gameName===note.gameName).slice(0,3);
    const firstPublicImage=publicMedia.find(item=>item.kind==='image');

@@ -1,3 +1,4 @@
+import {relatedWaysEntries} from '../lib/related-ways-entries.js';
 import gamesLiveHandler from './games-live.js';
 import { absoluteUrl, escapeHtml, excerpt, formatJapaneseDate, isoDate, listPublicNotes, listPublicWords, publicDatabaseContext, publicWordId, wordPublicPath, wordPublicSlug, safeUrl, seoHead } from '../lib/game-public-seo.js';
 
@@ -79,7 +80,7 @@ async function handler(req,res){
     const relatedNotes=(word.relatedPublicNoteIds||[]).map(id=>notes.find(n=>n.id===id)).filter(Boolean);
     const relatedWords=(word.relatedPublicGlossaryIds||[]).map(id=>words.find(w=>w.id===id)).filter(Boolean);
     const sameCategoryWords=word.category?words.filter(w=>w.id!==word.id&&categoryKey(w.category)===categoryKey(word.category)).slice(0,6):[];
-    const waysCatalog=demo?[]:await loadWays(req),ways=(word.relatedWaysIds||[]).map(id=>waysCatalog.find(item=>String(item.id)===String(id))).filter(Boolean);
+    const ways=demo?[]:await relatedWaysEntries(word.relatedWaysIds,()=>loadWays(req));
     const game=word.gameName&&word.gameName!=='共通 / ゲーム横断'?word.gameName:'';
     const description=excerpt(`${game?`${game}の「${word.term}」をHARF-WAYのプレイ記録から解説。`:`「${word.term}」をHARF-WAYのプレイ記録から解説。`}${word.description||''}`,158);
     const title=game?`${word.term||'用語'}とは？｜${game}の用語解説｜HARF-WAY`:`${word.term||'用語'}とは？｜HARF-WAY 用語解説`;
