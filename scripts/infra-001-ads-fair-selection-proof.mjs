@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {loadCandidatesWithCounts,chooseWithCounts} from '../lib/ads-fair-selection.js';
+const row=(id,seen)=>({campaign:{id},seen});
+let calls=0;const rows=[row('a',2),row('b',0),row('c',1)];
+const b=await loadCandidatesWithCounts(async(strings,...args)=>{calls++;assert.deepEqual(args,['playback','session01','playback','session01']);assert.ok(strings.join('?').includes("interval '24 hours'"));return rows;},'playback','session01');
+assert.equal(calls,1);assert.deepEqual(b,rows);
+assert.equal(chooseWithCounts(b,'',2).chosen.id,'b');
+assert.equal(chooseWithCounts(b,'b',2).chosen.id,'c');
+assert.deepEqual(chooseWithCounts([row('a',0)],'a',2),{chosen:{id:'a'},frequencyBlocked:false,rotationFallback:true,rotationApplied:false});
+assert.deepEqual(chooseWithCounts([row('a',2),row('b',3)],'a',2),{chosen:null,frequencyBlocked:true,rotationFallback:false,rotationApplied:false});
+assert.deepEqual(chooseWithCounts([],'',2),{chosen:null,frequencyBlocked:false,rotationFallback:false,rotationApplied:false});
+assert.equal(chooseWithCounts([row('a',0)],'',2).chosen.id,'a');
+const empty=await loadCandidatesWithCounts(async(strings,...args)=>{assert.deepEqual(args,['sale','','sale','']);assert.ok(strings.join('?').includes("CASE WHEN ?='' THEN 0"));return [row('a',0)]},'sale','');assert.equal(empty[0].seen,0);
+await assert.rejects(()=>loadCandidatesWithCounts(async()=>[row('a',null)],'sale','session01'),/invalid/);
+await assert.rejects(()=>loadCandidatesWithCounts(async()=>[row('a',-1)],'sale','session01'),/invalid/);
+console.log('ADS_FAIR_SELECTION_PROOF 10/10 PASS');

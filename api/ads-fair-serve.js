@@ -1,3 +1,4 @@
+import {loadCandidatesWithCounts,chooseWithCounts} from '../lib/ads-fair-selection.js';
 import {
   cors,
   getSql,
@@ -7,7 +8,6 @@ import {
   loadRule,
   normalizeCampaign,
   compareCandidates,
-  frequencyCount,
 } from './ads-fair-core.js';
 
 function cleanCampaignId(value) {
@@ -43,56 +43,17 @@ export default async function handler(req, res) {
       });
     }
 
-    const rows = await sql`
-      SELECT to_jsonb(c) AS campaign
-      FROM public.ad_campaigns c
-      WHERE c.status = 'active'
-        AND ${placement} = ANY(c.placements)
-        AND coalesce(c.impressions, 0) < coalesce(c.impression_limit, 0)
-        AND (c.end_date IS NULL OR c.end_date >= current_date)
-      ORDER BY c.created_at ASC
-      LIMIT 100
-    `;
-
-    const candidates = rows.map((row) => row.campaign).filter(Boolean);
-    const now = Date.now();
-    candidates.sort((a, b) => compareCandidates(a, b, tags, now));
-
-    let chosen = null;
-    let frequencyBlocked = false;
-
-    const choose = async (allowAvoided) => {
-      for (const campaign of candidates) {
-        if (!allowAvoided && avoidCampaignId && String(campaign.id).toLowerCase() === avoidCampaignId) continue;
-        const seen = await frequencyCount(sql, campaign.id, placement, sid);
-        if (seen >= rule.sessionCap) {
-          frequencyBlocked = true;
-          continue;
-        }
-        return campaign;
-      }
-      return null;
-    };
-
-    chosen = await choose(false);
-    let rotationFallback = false;
-    if (!chosen && avoidCampaignId) {
-      chosen = await choose(true);
-      rotationFallback = Boolean(chosen);
-    }
-
-    const rotationApplied = Boolean(
-      avoidCampaignId &&
-      chosen &&
-      String(chosen.id).toLowerCase() !== avoidCampaignId
-    );
+    const candidates=await loadCandidatesWithCounts(sql,placement,sid);
+    const now=Date.now();
+    candidates.sort((a,b)=>compareCandidates(a.campaign,b.campaign,tags,now));
+    const {chosen,frequencyBlocked,rotationFallback,rotationApplied}=chooseWithCounts(candidates,avoidCampaignId,rule.sessionCap);
 
     return res.status(200).json({
       ok: true,
       ad: normalizeCampaign(chosen),
       placement,
       tags,
-      frequencyBlocked: Boolean(!chosen && candidates.length && frequencyBlocked),
+      frequencyBlocked,
       pacing: 'fair-v2',
       candidateCount: candidates.length,
       rotation: {
