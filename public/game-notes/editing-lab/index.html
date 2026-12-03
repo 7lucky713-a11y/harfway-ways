@@ -57,8 +57,8 @@ const drillModes=[
 function jstDate(){return new Date(Date.now()+9*3600000).toISOString().slice(0,10)}
 function daySeed(date){return Math.floor(Date.parse(date+'T00:00:00Z')/86400000)}
 function dailyHash(n){n=Math.imul(n^(n>>>16),0x45d9f3b);n=Math.imul(n^(n>>>16),0x45d9f3b);return (n^(n>>>16))>>>0}
-function rawDrill(date){const day=daySeed(date),h=dailyHash(day),m=drillModes[h%drillModes.length];const pick=(arr,i)=>arr[(dailyHash(day+Math.imul(i+1,0x9e3779b9))%arr.length)];let question;if(m.groups)question=m.groups.map((g,i)=>pick(g,i)).join(' × ');else if(m.themes)question=m.id==='boundary'?'どこまでが「'+pick(m.themes,0)+'」なのか？':pick(m.themes,0)+'。';else question=pick(m.a,0)+' × '+pick(m.b,1);return {...m,question}}
-function dailyDrill(date){const result=rawDrill(date);return result}
+function rawDrill(date){const day=daySeed(date),h=dailyHash(day),m=drillModes[h%drillModes.length];const pick=(arr,i)=>{const pool=i===0?arr.filter((_,j)=>j%2===((day%2+2)%2)):arr;return pool[dailyHash(day+Math.imul(i+1,0x9e3779b9))%pool.length]};let question;if(m.groups)question=m.groups.map((g,i)=>pick(g,i)).join(' × ');else if(m.themes)question=m.id==='boundary'?'どこまでが「'+pick(m.themes,0)+'」なのか？':pick(m.themes,0)+'。';else question=pick(m.a,0)+' × '+pick(m.b,1);return {...m,question}}
+function dailyDrill(date){return rawDrill(date)}
 let dailyDate='',dailyCurrent=null,dailyBaseline='';
 const dailyId=date=>'asset:daily-drill:'+date;
 function hasDailyDraft(){return !!dailyDate&&$('dailyAnswer').value!==dailyBaseline}
