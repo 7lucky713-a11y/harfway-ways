@@ -186,7 +186,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   if(waysPublicationRequested()){
-    try{return res.status(200).json(await loadPublishedWays(req.query?.includeLabels==='1'))}
+    try{const data=await loadPublishedWays(req.query?.includeLabels==='1');return res.status(200).json({...data,entries:shuffleEntries(data.entries)})}
     catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
   }
   try {
