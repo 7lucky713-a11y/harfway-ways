@@ -1,11 +1,11 @@
 (()=>{
-  const CORE='/api/core/games?limit=500';
+  const CATALOG='/api/games-live';
   const share=new URLSearchParams(location.search).get('_vercel_share')||'';
   const waysAppIds=new Set();
   let ready=false;
 
   const appIdFromUrl=url=>String(url||'').match(/store\.steampowered\.com\/app\/(\d+)/i)?.[1]||'';
-  const isWaysGame=g=>String(g?.sourceOfTruth||'')==='ways-editor'||String(g?.id||'').startsWith('game-ways-')||Array.isArray(g?.refs)&&g.refs.some(r=>String(r?.service||'')==='ways');
+  // Match the same public Steam URL identity used by WAYS deep links.
 
   function hrefFor(appid){
     const url=new URL('/',location.origin);
@@ -55,11 +55,13 @@
   async function load(){
     ensureStyle();
     try{
-      const r=await fetch(CORE,{cache:'no-store'});
+      const r=await fetch(CATALOG,{cache:'default'});
+      if(!r.ok)throw Error('ways_catalog_unavailable');
       const j=await r.json();
-      for(const g of j?.games||[]){
-        if(!isWaysGame(g))continue;
-        const appid=appIdFromUrl(g?.storeUrl)||String((g?.refs||[]).find(x=>x?.service==='steam')?.externalId||'');
+      if(j?.ok!==true||j.source!=='published-ways-catalog'||!Array.isArray(j.entries))throw Error('ways_catalog_unavailable');
+      for(const g of j.entries){
+        if(g?.status!=='published'||!g.video)continue;
+        const appid=appIdFromUrl(g.storeUrl);
         if(/^\d+$/.test(appid))waysAppIds.add(appid);
       }
       ready=true;

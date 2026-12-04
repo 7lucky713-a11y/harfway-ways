@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 const SOURCE = 'https://harf-way-game-scrapbook.vercel.app/';
 const OUT = 'public/scrapbook/index.html';
 const PROD_HOSTS = "['harfway-playback.vercel.app','harfway-playback-harf-way.vercel.app'].includes(location.hostname)";
-const WAYS_BRIDGE = '<script src="/scrapbook-ways-bridge.js"></script>';
+const WAYS_BRIDGE = '<script src="/scrapbook-ways-bridge.js?v=a65"></script>';
 
 const res = await fetch(SOURCE, { headers: { 'User-Agent': 'HARF-WAY-Scrapbook-Mirror/1.0' } });
 if (!res.ok) throw new Error(`Scrapbook source fetch failed: ${res.status}`);
