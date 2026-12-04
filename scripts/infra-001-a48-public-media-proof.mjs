@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readPublicMediaAuthorization} from '../lib/game-public-seo.js';
+const branch='br-noisy-boat-awncea92',id='media-asset:fixture',base={project_id:'wispy-recipe-34518010',branch_id:branch,contents_table:'core.contents',asset:null};let count=0;
+assert.equal(await readPublicMediaAuthorization(async(strings,...values)=>{count++;const q=strings.join('?');assert.match(q,/original.status='active'/);assert.match(q,/CROSS JOIN gate/);assert.match(q,/pub.status='active'/);assert.match(q,/a.status<>'archived'/);assert.ok(values.includes(id));return [base]},id,{expectedBranchId:branch}),null);
+assert.equal(count,1);
+const asset={id,status:'active',metadata:{r2Key:'fixture'}};
+assert.deepEqual(await readPublicMediaAuthorization(async()=>[{...base,asset}],id,{expectedBranchId:branch}),asset);
+await assert.rejects(()=>readPublicMediaAuthorization(async()=>[{...base,branch_id:'wrong',asset}],id,{expectedBranchId:branch}),/database_identity_mismatch/);
+await assert.rejects(()=>readPublicMediaAuthorization(async()=>[{...base,asset:{...asset,id:'wrong'}}],id,{expectedBranchId:branch}),/public_media_authorization_invalid/);
+console.log('PUBLIC_MEDIA_A48_PROOF PASS one_query=1 authorization=2 identity=1 invalid=1');
