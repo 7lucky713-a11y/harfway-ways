@@ -153,8 +153,10 @@ function normalizeProduct(product, currency) {
 export async function getDailyFanatical(appids,deadline=Date.now()+60000){
  const ids=[...new Set(appids.map(String))];if(ids.length>600||ids.some(id=>!/^\d{1,12}$/.test(id)))throw Error('fanatical_daily_ids');
  const products={};
+ const diagnostic={stage:'session',expectedBatches:Math.ceil(ids.length/BATCH_SIZE),completedBatches:0,reason:null};
  try{
   const session=await openSession(deadline);let callId=10;
+  diagnostic.stage='products';
   for(let i=0;i<ids.length;i+=BATCH_SIZE){
     const batch=ids.slice(i,i+BATCH_SIZE);
     const call=await mcpPost(callPayload(callId++,batch),session,deadline);
@@ -162,9 +164,17 @@ export async function getDailyFanatical(appids,deadline=Date.now()+60000){
     if(!Array.isArray(payload?.products)||String(payload.currency||'').toUpperCase()!=='JPY')throw Error('fanatical_daily_payload');
     const allowed=new Set(batch),checkedAt=new Date().toISOString();
     for(const product of payload.products){const p=normalizeProduct(product,payload.currency);if(p&&allowed.has(p.appid))products[p.appid]={...p,checkedAt};}
+    diagnostic.completedBatches++;
   }
-  return {ok:true,products};
- }catch{return {ok:false,products:{}};}
+  diagnostic.stage='complete';
+  return {ok:true,products,diagnostic};
+ }catch(error){
+  const m=String(error?.message||'');
+  diagnostic.reason=/^fanatical_mcp_http_[45]\d\d$/.test(m)?m:
+    ['fanatical_deadline','fanatical_mcp_init_failed','fanatical_daily_payload'].includes(m)?m:
+    ['AbortError','TimeoutError'].includes(error?.name)?'fanatical_timeout':'fanatical_transport_or_protocol';
+  return {ok:false,products:{},diagnostic};
+ }
 }
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

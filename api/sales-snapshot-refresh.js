@@ -122,6 +122,7 @@ export default async function handler(req, res) {
     if(!dailyIds.length||union.length>MAX_DAILY_CATALOG_SIZE){dailyReason=dailyReason||'daily_catalog_size';dailyCatalog=null;dailyIds=[];union=selectedIds;}
     // Fanatical is only an enrichment of HARF-WAY introduction history.
     const [priceResult,fanResult] = await Promise.all([getSteamPrices(union,true,startedAt+250000),dailyCatalog?getDailyFanatical(dailyIds,Date.now()+60000):Promise.resolve({ok:false,products:{}})]);
+    if(dailyCatalog&&!fanResult.ok)console.warn('[sale-daily-fanatical]',JSON.stringify(fanResult.diagnostic||{stage:'unknown',reason:'unclassified'}));
     const checkedAt = new Date().toISOString();
     let successfulChecks = 0;
     let failedChecks = 0;
@@ -182,6 +183,7 @@ export default async function handler(req, res) {
       dailyGeneratedAt:snapshot.daily?.generatedAt||null,
       dailySteamCount:Object.keys(snapshot.daily?.prices||{}).length,
       dailyFanaticalCount:Object.keys(snapshot.daily?.products||{}).length,
+      dailyFanaticalDiagnostic:dailyCatalog?fanResult.diagnostic||null:null,
       uniqueSteamRequests:union.length,
       steamResults:priceResult instanceof Map?priceResult.size:null,
     };
