@@ -1,4 +1,4 @@
-import { absoluteUrl, escapeXml, isoDate, listPublicNotes, listPublicWords, publicDatabaseContext } from '../lib/game-public-seo.js';
+import { absoluteUrl, escapeXml, isoDate, publicSeoBundle } from '../lib/game-public-seo.js';
 
 function urlNode(req,path,lastmod=''){
   return `<url><loc>${escapeXml(absoluteUrl(req,path))}</loc>${lastmod?`<lastmod>${escapeXml(lastmod)}</lastmod>`:''}</url>`;
@@ -7,8 +7,7 @@ function categoryPath(category){const value=String(category||'').trim();return v
 export default async function handler(req,res){
   if(req.method!=='GET')return res.status(405).end('Method Not Allowed');
   try{
-    const {sql}=await publicDatabaseContext();
-    const [notes,words]=await Promise.all([listPublicNotes(sql),listPublicWords(sql)]);
+    const {notes,words}=await publicSeoBundle({notes:true,words:true});
     const nodes=[
       urlNode(req,'/'),
       urlNode(req,'/archive/'),
