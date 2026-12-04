@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises';
 
-const SOURCE = 'https://harf-way-game-scrapbook.vercel.app/';
+// Explicitly refreshed only when the upstream UI changes; content feeds remain live.
+const SOURCE = new URL('./vendor/scrapbook-source.html', import.meta.url);
 const OUT = 'public/scrapbook/index.html';
 const PROD_HOSTS = "['harfway-playback.vercel.app','harfway-playback-harf-way.vercel.app'].includes(location.hostname)";
 const WAYS_BRIDGE = '<script src="/scrapbook-ways-bridge.js?v=a65"></script>';
 
-const res = await fetch(SOURCE, { headers: { 'User-Agent': 'HARF-WAY-Scrapbook-Mirror/1.0' } });
-if (!res.ok) throw new Error(`Scrapbook source fetch failed: ${res.status}`);
-let html = await res.text();
+let html = await fs.readFile(SOURCE, 'utf8');
 
 const replacements = [
   [
