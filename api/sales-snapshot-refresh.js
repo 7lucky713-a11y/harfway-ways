@@ -176,6 +176,7 @@ export default async function handler(req, res) {
       durationMs: Date.now() - startedAt,
       catalogMode: degraded?'core_only_degraded':'complete',
       scrapsBackendOk:catalog.summary.scrapsBackendOk===true,
+      dailyScrapsDiagnostic:catalog.summary.scrapsDiagnostic||null,
       dailyStatus,
       dailyReason,
       dailyEligibleCount:dailyIds.length,

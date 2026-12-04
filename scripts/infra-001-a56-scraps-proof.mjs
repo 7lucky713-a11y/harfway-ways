@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {unwrapScraps,fetchScraps} from '../api/sales-catalog.js';
+assert.deepEqual(unwrapScraps({items:[]}),[]);
+assert.deepEqual(unwrapScraps({data:{scraps:[{title:'fixture'}]}}),[{title:'fixture'}]);
+for(const p of [null,{}, {ok:false,items:[]},{success:false,items:[]},{items:'bad'},{data:{data:{data:{data:{data:{items:[]}}}}}}])assert.throws(()=>unwrapScraps(p),/scraps_payload_invalid/);
+let calls=0;const send=async()=>{calls++;return {ok:true,json:async()=>({items:[{title:'fixture',appid:'123'}]})}};
+const good=await fetchScraps(1000,send);assert.equal(good.ok,true);assert.equal(good.rawCount,1);assert.equal(calls,1);
+const bad=await fetchScraps(1000,async()=>({ok:true,json:async()=>({message:'unrecognized'})}));assert.equal(bad.ok,false);assert.equal(bad.error,'scraps_payload_invalid');
+const limit=await fetchScraps(1000,async()=>({ok:false,status:429}));assert.equal(limit.error,'scraps_http_429');
+const timeout=await fetchScraps(1000,async()=>{throw Object.assign(Error('sensitive fixture'),{name:'AbortError'})});assert.equal(timeout.error,'timeout');assert.ok(!JSON.stringify(timeout).includes('sensitive'));
+console.log('SALE_A56_SCRAPS PASS valid=2 invalid=6 one_fetch=1 diagnostics=3');

@@ -90,11 +90,12 @@ function pickString(obj, keys) {
   }
   return '';
 }
-function unwrapScraps(payload) {
+export function unwrapScraps(payload,depth=0) {
+  if (depth>4||!payload||typeof payload!=='object'||payload.ok===false||payload.success===false) throw Error('scraps_payload_invalid');
   if (Array.isArray(payload)) return payload;
-  for (const key of ['scraps', 'rows', 'items', 'results', 'games']) if (Array.isArray(payload?.[key])) return payload[key];
-  if (payload?.data) return unwrapScraps(payload.data);
-  return [];
+  for (const key of ['scraps', 'rows', 'items', 'results', 'games']) if (Array.isArray(payload[key])) return payload[key];
+  if (payload.data) return unwrapScraps(payload.data,depth+1);
+  throw Error('scraps_payload_invalid');
 }
 function validContentUrl(value) {
   const raw = String(value || '').trim();
@@ -135,21 +136,25 @@ function normalizeScrap(raw, index) {
   };
 }
 
-async function fetchScraps(timeoutMs=8000) {
+export async function fetchScraps(timeoutMs=8000,send=fetch) {
+  const startedAt=Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(SCRAPS_BACKEND_URL, {
+    const response = await send(SCRAPS_BACKEND_URL, {
       headers: { accept: 'application/json', 'user-agent': 'HARF-WAY-Sale-Watch/1.0' }, signal: controller.signal, cache: 'no-store'
     });
     if (!response.ok) throw new Error(`scraps_http_${response.status}`);
     const payload = await response.json();
     const rawRows = unwrapScraps(payload);
     const rows = rawRows.map(normalizeScrap).filter(row => row.title || row.appid);
-    return { ok: true, rows, rawCount: rawRows.length };
+    return { ok: true, rows, rawCount: rawRows.length, durationMs:Date.now()-startedAt };
   } catch (error) {
-    console.error('[sales-catalog] scraps fetch failed', error?.message || error);
-    return { ok: false, rows: [], rawCount: 0, error: error?.name === 'AbortError' ? 'timeout' : String(error?.message || 'fetch_failed') };
+    const m=String(error?.message||'');
+    const reason=['AbortError','TimeoutError'].includes(error?.name)?'timeout':/^scraps_http_[45]\d\d$/.test(m)?m:m==='scraps_payload_invalid'||error?.name==='SyntaxError'?'scraps_payload_invalid':'fetch_failed';
+    const durationMs=Date.now()-startedAt;
+    console.error('[sales-catalog] scraps fetch failed',reason,durationMs);
+    return { ok: false, rows: [], rawCount: 0, error:reason,durationMs };
   } finally { clearTimeout(timer); }
 }
 
@@ -246,7 +251,7 @@ export default async function handler(req, res, internal=null) {
         coreComplete: refsOk&&articlesOk&&games.length<500&&Boolean(getDatabaseUrl()),
         catalogComplete: refsOk&&articlesOk&&scraps.ok&&games.length<500&&Boolean(getDatabaseUrl()),
         total: rows.length, steamLinked, articleRows: articleRows.length, articleWithoutSteam,
-        scrapRows: scrapRows.length, scrapSteamLinked, scrapsBackendRaw: scraps.rawCount, scrapsBackendOk: scraps.ok, sourceCounts
+        scrapRows: scrapRows.length, scrapSteamLinked, scrapsBackendRaw: scraps.rawCount, scrapsBackendOk: scraps.ok, ...(internal?.dailyRefresh===true?{scrapsDiagnostic:{ok:scraps.ok,reason:scraps.error||null,durationMs:scraps.durationMs,rawCount:scraps.rawCount}}:{}), sourceCounts
       },
       rows
     });
