@@ -4,6 +4,7 @@ import {neon} from '@neondatabase/serverless';
 import {createWaysMaintenanceStorage} from '../api/_ways-publication-storage.js';
 import {readWaysPublicationSources} from '../api/_ways-publication-source.js';
 import {runWaysMaintenance} from '../lib/ways-maintenance.js';
+import {readMaintenanceGuard,assertFrozenEmpty} from '../lib/ways-maintenance-guard.js';
 let storage;
 try{
  const [mode,...args]=process.argv.slice(2);
@@ -12,8 +13,11 @@ try{
  storage=createWaysMaintenanceStorage();
  const sql=neon(process.env.DATABASE_URL);
  const manifest=mode==='status'?undefined:JSON.parse(await readFile(args[1],'utf8'));
- const result=await runWaysMaintenance({mode,storage,readSources:()=>readWaysPublicationSources(sql),manifest,apply:mode!=='status'});
- console.log(JSON.stringify(result));
+ const guard=await readMaintenanceGuard(sql);
+ if(mode!=='status')await assertFrozenEmpty(sql);
+ const result=await runWaysMaintenance({mode,storage,readSources:async()=>{if(mode!=='status')await assertFrozenEmpty(sql);return readWaysPublicationSources(sql)},manifest,apply:mode!=='status'});
+ if(mode!=='status')await assertFrozenEmpty(sql);
+ console.log(JSON.stringify({...result,guard}));
 }catch(e){
  // Never dump a SQL/client error object or connection URL.
  const code=typeof e?.message==='string'&&/^(ways_[a-z_]+|usage)$/.test(e.message)?e.message:'ways_maintenance_failed';
