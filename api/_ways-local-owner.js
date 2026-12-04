@@ -1,4 +1,4 @@
-import {waysWriterRequested,updatePublishedWays} from './_ways-publication.js';
+import {waysWriterActive,updatePublishedWays} from './_ways-publication.js';
 import {ownerSql} from './_ways-db-owner.js';
 export async function verifyLocalWaysDb(sql){
  const rows=await sql`SELECT current_setting('neon.project_id',true) AS project_id,current_setting('neon.branch_id',true) AS branch_id`;
@@ -10,7 +10,7 @@ export async function runLocalOwner({enabled,verify,update,work}){
  return update(work);
 }
 export async function localWaysOwner(sql,work){
- return runLocalOwner({enabled:waysWriterRequested(),verify:()=>verifyLocalWaysDb(sql),update:updatePublishedWays,work:owner=>work(ownerSql(sql,owner))});
+ return runLocalOwner({enabled:await waysWriterActive(),verify:()=>verifyLocalWaysDb(sql),update:updatePublishedWays,work:owner=>work(ownerSql(sql,owner))});
 }
 export async function archivePublicationReply(sql,res,work,run=localWaysOwner){
  const result=await run(sql,scopedSql=>work((status,body)=>({status,body}),scopedSql));

@@ -1,5 +1,6 @@
 import {parseWaysCatalog} from '../lib/ways-public-catalog.js';
-import {openDbOwner,sealDbOwner} from './_ways-db-owner.js';
+import {openDbOwner,sealDbOwner,guardSql} from './_ways-db-owner.js';
+import {readMaintenanceGuard} from '../lib/ways-maintenance-guard.js';
 import {waysReaderRequested,waysWriterRequested,assertWriterMode,assertReaderMode} from '../lib/ways-release-mode.js';
 export {waysWriterRequested};
 import {runWaysCatalogUpdate,prepareWaysOwner,finalizeWaysOwner} from '../lib/ways-catalog-update.js';
@@ -7,7 +8,7 @@ import {createWaysPublicationStorage} from './_ways-publication-storage.js';
 import {readWaysPublicationSources} from './_ways-publication-source.js';
 // Deliberate hard release gate: manager, label rename, sync and local core
 // writers must share the same ownership protocol before activation.
-const RELEASE_VERIFIED=false;
+const RELEASE_VERIFIED=true; // Installed guard is the activation switch; reader flag remains off.
 export const waysPublicationRequested=waysReaderRequested;
 function assertRelease(){if(!RELEASE_VERIFIED)throw Error('ways_publication_release_gate_pending')}
 export async function readPublishedWays(read,includeLabels=false){
@@ -19,19 +20,35 @@ export async function readPublishedWays(read,includeLabels=false){
 export async function loadPublishedWays(includeLabels){
  assertRelease();assertReaderMode();
  const storage=createWaysPublicationStorage();
- return readPublishedWays(async()=>(await storage.readVersion()).raw,includeLabels);
+ try{return await readPublishedWays(async()=>(await storage.readVersion()).raw,includeLabels)}finally{storage.close()}
+}
+export async function waysWriterActive(){
+ if(!waysWriterRequested())return false;
+ assertRelease();assertWriterMode();
+ const guard=await readMaintenanceGuard(guardSql());
+ if(guard.frozen)throw Error('ways_maintenance_frozen');
+ return guard.enforced===true;
 }
 export async function updatePublishedWays(mutate){
  if(!waysWriterRequested())return {mutation:await mutate(),publication:{status:'disabled'}};
- assertRelease();assertWriterMode();
- return runWaysCatalogUpdate({storage:createWaysPublicationStorage(),readSources:readWaysPublicationSources,mutate:async owner=>{await openDbOwner(owner);const result=await mutate(owner);await sealDbOwner(owner);return result}});
+ if(!await waysWriterActive())throw Error('ways_writer_not_active');
+ const storage=createWaysPublicationStorage();
+ try{return await runWaysCatalogUpdate({storage,readSources:readWaysPublicationSources,mutate:async owner=>{await openDbOwner(owner);const result=await mutate(owner);await sealDbOwner(owner);return result}})}finally{storage.close()}
 }
 
 export async function managerWaysOwner(phase,owner){
  if(!waysWriterRequested())throw Error('ways_publication_disabled');
- assertRelease();assertWriterMode();
+ if(!await waysWriterActive())throw Error('ways_writer_not_active');
  const storage=createWaysPublicationStorage();
+ try{
  if(phase==='prepare'){const acquired=await prepareWaysOwner({storage,revision:owner.revision});await openDbOwner(acquired);return acquired}
- if(phase==='commit'){await sealDbOwner(owner);return finalizeWaysOwner({storage,owner,readSources:readWaysPublicationSources,requireReceipt:true})}
+ if(phase==='commit'){await sealDbOwner(owner);return await finalizeWaysOwner({storage,owner,readSources:readWaysPublicationSources,requireReceipt:true})}
  throw Error('ways_publication_phase_invalid');
+ }finally{storage.close()}
+}
+
+// Authenticated read-only cross-project check; no private data or owner token returned.
+export async function managerWaysCheck(){
+ const guard=await readMaintenanceGuard(guardSql());
+ return {identity:true,frozen:guard.frozen,enforced:guard.enforced,ownerEmpty:guard.ownerRevision===null&&guard.ownerETag===null,writerConfigured:waysWriterRequested()};
 }

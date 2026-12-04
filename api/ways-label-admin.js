@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
-import {waysWriterRequested} from './_ways-publication.js';
+import {waysWriterActive} from './_ways-publication.js';
 import {localWaysOwner} from './_ways-local-owner.js';
 import {saveLabelAtomically} from '../lib/ways-label-owner.js';
 
@@ -149,7 +149,7 @@ export default async function handler(req, res) {
     if (!url) return res.status(503).json({ ok: false, error: 'core_database_not_configured' });
     const sql = neon(url);
 
-    if(waysWriterRequested()){
+    if(await waysWriterActive()){
       const before=JSON.stringify(state);
       const affectedGames=key===name?count:renameLabelInState(state,key,name);
       const next={...state,_meta:{...state._meta,version:2,source:'manager-preview',savedAt:new Date().toISOString()}};

@@ -13,7 +13,7 @@ for(const [env,mode,r,w] of [
  if(['shadow','live'].includes(mode))assert.doesNotThrow(()=>assertWriterMode(env));else assert.throws(()=>assertWriterMode(env),/invalid/);
 }
 for(const path of ['_ways-local-owner','ways-core-sync','ways-label-admin']){
- const src=await readFile(new URL('../api/'+path+'.js',import.meta.url),'utf8');assert.match(src,/waysWriterRequested\(/);assert.doesNotMatch(src,/waysPublicationRequested\(/)
+ const src=await readFile(new URL('../api/'+path+'.js',import.meta.url),'utf8');assert.match(src,/waysWriterActive\(/);assert.doesNotMatch(src,/waysPublicationRequested\(/)
 }
 const labels=await readFile(new URL('../api/ways-labels.js',import.meta.url),'utf8');assert.match(labels,/loadPublishedWays\(true\)/);
 console.log('WAYS_A30_PROOF PASS mode=5 reader=5 writer=5 local_wiring=3 labels_reader=1');

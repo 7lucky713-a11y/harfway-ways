@@ -1,5 +1,5 @@
 import { neon } from '@neondatabase/serverless';
-import { waysWriterRequested, updatePublishedWays } from './_ways-publication.js';
+import { waysWriterActive, updatePublishedWays } from './_ways-publication.js';
 import { runWaysSyncOwner } from '../lib/ways-sync-owner.js';
 import { ownerSql } from './_ways-db-owner.js';
 
@@ -333,7 +333,7 @@ export default async function handler(req, res) {
     if (!url) return res.status(503).json({ ok: false, error: 'core_database_not_configured' });
     const sql = neon(url);
     const {plan,applied}=await runWaysSyncOwner({
-      enabled:waysWriterRequested(),
+      enabled:await waysWriterActive(),
       initialWays:ways,
       fetchWays,
       loadCore:()=>productionCoreGames(sql),
