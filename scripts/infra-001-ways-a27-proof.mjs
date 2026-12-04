@@ -16,5 +16,5 @@ result=await archivePublicationReply(null,res,reply=>reply(200,{ok:true}),async(
 let queries=0;const args={before:'{}',next:'{}',key:'old',name:'new',description:'d',id:'label'};
 await saveLabelAtomically(async(strings,...values)=>{queries++;assert.match(strings.join('?'),/WITH existing AS/);assert.match(strings.join('?'),/FROM changed/);assert.match(strings.join('?'),/theme_json=.*::jsonb/);return [{editor_count:1,label_count:1}]},args);assert.equal(queries,1);
 await assert.rejects(()=>saveLabelAtomically(async()=>[{editor_count:0,label_count:0}],args),/conflict/);
-for(const path of ['archive-create-game','archive-delete-game','archive-update-links','archive-update-store']){const src=await readFile(new URL('../api/'+path+'.js',import.meta.url),'utf8');assert.match(src,/return await archivePublicationReply\(sql,res,async reply=>/)}
+for(const path of ['archive-create-game','archive-delete-game','archive-update-links','archive-update-store']){const src=await readFile(new URL('../api/'+path+'.js',import.meta.url),'utf8');assert.match(src,/return await archivePublicationReply\(sql,res,async \(reply,sql\)=>/)}
 console.log('WAYS_A27_PROOF PASS owner=1 legacy=1 identity=3 gate=1 response=2 atomic_label=2 wiring=4');

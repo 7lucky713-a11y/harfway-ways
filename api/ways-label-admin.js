@@ -153,7 +153,7 @@ export default async function handler(req, res) {
       const before=JSON.stringify(state);
       const affectedGames=key===name?count:renameLabelInState(state,key,name);
       const next={...state,_meta:{...state._meta,version:2,source:'manager-preview',savedAt:new Date().toISOString()}};
-      const result=await localWaysOwner(sql,()=>saveLabelAtomically(sql,{before,next:JSON.stringify(next),key,name,description,id:stableId(name)}));
+      const result=await localWaysOwner(sql,scopedSql=>saveLabelAtomically(scopedSql,{before,next:JSON.stringify(next),key,name,description,id:stableId(name)}));
       if(result.publication.status!=='published')return res.status(503).json({ok:false,persisted:true,error:'ways_publication_unconfirmed',waysPublication:result.publication});
       return res.status(200).json({ok:true,preview:false,persisted:true,renamed:key!==name,affectedGames,label:{oldKey:key,key:name,name,description,count:affectedGames},waysPublication:result.publication});
     }

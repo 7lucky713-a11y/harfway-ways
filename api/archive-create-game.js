@@ -65,7 +65,7 @@ export default async function handler(req,res){
 
     if(!config.url)return res.status(503).json({ok:false,error:'core_database_not_configured',writeMode:config.mode});
     const sql=neon(config.url);
-    return await archivePublicationReply(sql,res,async reply=>{
+    return await archivePublicationReply(sql,res,async (reply,sql)=>{
 
     for(const link of links){
       const refHit=await sql`

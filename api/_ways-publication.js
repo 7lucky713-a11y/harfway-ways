@@ -1,4 +1,5 @@
 import {parseWaysCatalog} from '../lib/ways-public-catalog.js';
+import {openDbOwner,sealDbOwner} from './_ways-db-owner.js';
 import {waysReaderRequested,waysWriterRequested,assertWriterMode,assertReaderMode} from '../lib/ways-release-mode.js';
 export {waysWriterRequested};
 import {runWaysCatalogUpdate,prepareWaysOwner,finalizeWaysOwner} from '../lib/ways-catalog-update.js';
@@ -23,14 +24,14 @@ export async function loadPublishedWays(includeLabels){
 export async function updatePublishedWays(mutate){
  if(!waysWriterRequested())return {mutation:await mutate(),publication:{status:'disabled'}};
  assertRelease();assertWriterMode();
- return runWaysCatalogUpdate({storage:createWaysPublicationStorage(),readSources:readWaysPublicationSources,mutate});
+ return runWaysCatalogUpdate({storage:createWaysPublicationStorage(),readSources:readWaysPublicationSources,mutate:async owner=>{await openDbOwner(owner);const result=await mutate(owner);await sealDbOwner(owner);return result}});
 }
 
 export async function managerWaysOwner(phase,owner){
  if(!waysWriterRequested())throw Error('ways_publication_disabled');
  assertRelease();assertWriterMode();
  const storage=createWaysPublicationStorage();
- if(phase==='prepare')return prepareWaysOwner({storage,revision:owner.revision});
- if(phase==='commit')return finalizeWaysOwner({storage,owner,readSources:readWaysPublicationSources,requireReceipt:true});
+ if(phase==='prepare'){const acquired=await prepareWaysOwner({storage,revision:owner.revision});await openDbOwner(acquired);return acquired}
+ if(phase==='commit'){await sealDbOwner(owner);return finalizeWaysOwner({storage,owner,readSources:readWaysPublicationSources,requireReceipt:true})}
  throw Error('ways_publication_phase_invalid');
 }

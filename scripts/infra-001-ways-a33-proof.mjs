@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {openDbOwner,sealDbOwner,ownerSql} from '../api/_ways-db-owner.js';
+import {readFile} from 'node:fs/promises';
+const owner={revision:'a',etag:'e'};
+let ops=[];
+const sql=(strings,...values)=>({strings,values});
+sql.transaction=async queries=>{ops.push(queries);return [[],[{id:'ok'}]]};
+assert.equal(ownerSql(sql,null),sql);
+assert.deepEqual(await ownerSql(sql,owner)`UPDATE core.games SET title=${'x'}`,[{id:'ok'}]);
+assert.equal(ops.length,1);assert.match(ops[0][0].strings.join('?'),/set_config\('ways.owner_revision'/);assert.deepEqual(ops[0][0].values,['a','e']);assert.deepEqual(ops[0][1].values,['x']);
+await openDbOwner(owner,async(strings,...values)=>{assert.match(strings.join('?'),/owner_revision IS NULL/);return [{id:'ok'}]});
+await sealDbOwner(owner,async(strings,...values)=>{assert.match(strings.join('?'),/owner_revision=NULL/);assert.deepEqual(values.slice(0,2),['a','e']);return [{id:'ok'}]});
+await assert.rejects(()=>openDbOwner(owner,async()=>[]),/open_failed/);
+await assert.rejects(()=>sealDbOwner(owner,async()=>[]),/seal_failed/);
+const src=await readFile(new URL('../api/_ways-publication.js',import.meta.url),'utf8');assert.match(src,/openDbOwner\(owner\);const result=await mutate\(owner\);await sealDbOwner\(owner\)/);
+console.log('WAYS_A33_OWNER_PROOF PASS wrapper=1 transaction=1 open=2 seal=2 ordering=1');

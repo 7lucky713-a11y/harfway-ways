@@ -1,6 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 import { waysWriterRequested, updatePublishedWays } from './_ways-publication.js';
 import { runWaysSyncOwner } from '../lib/ways-sync-owner.js';
+import { ownerSql } from './_ways-db-owner.js';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 const PRODUCTION_BASE = 'https://harfway-playback.vercel.app';
@@ -337,7 +338,7 @@ export default async function handler(req, res) {
       fetchWays,
       loadCore:()=>productionCoreGames(sql),
       planActions,
-      apply:(currentWays,currentPlan)=>applyProduction(sql,currentWays,currentPlan),
+      apply:(currentWays,currentPlan,owner)=>applyProduction(ownerSql(sql,owner),currentWays,currentPlan),
       update:updatePublishedWays
     });
 

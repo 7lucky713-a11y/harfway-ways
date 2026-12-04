@@ -38,7 +38,7 @@ export default async function handler(req,res){
     if(!config.url)return res.status(503).json({ok:false,error:'core_database_not_configured',writeMode:config.mode});
 
     const sql=neon(config.url);
-    return await archivePublicationReply(sql,res,async reply=>{
+    return await archivePublicationReply(sql,res,async (reply,sql)=>{
     const gameRows=await sql`
       SELECT id,title,source_of_truth,store_url,article_url,status
       FROM core.games WHERE id=${gameId} LIMIT 1
