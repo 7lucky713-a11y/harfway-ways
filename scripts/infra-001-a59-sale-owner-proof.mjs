@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {previewInput} from '../lib/sale-daily-view.js';
+import {projectPublication,encodePublication,parsePublication} from '../lib/sale-publication.js';
+import {beginPublicationChange} from '../lib/sale-publication-writer.js';
+import {createDailyPublicationSession} from '../lib/sale-daily-publication.js';
+import {runCatalogOnlyPublication} from '../lib/sale-catalog-publication.js';
+const now=Date.now(),clock=()=>now;
+function model(){
+ let committed={daily:previewInput(now-1000),metadata:{publicationRevision:'base',publicationKind:'daily'}};
+ let ver=0,object={raw:encodePublication(projectPublication(committed,'base',now)),etag:'e0'};
+ let writes=0,mutations=0;
+ const storage={readVersion:async()=>({...object}),readVersionOrMissing:async()=>({...object}),putConditional:async(raw,etag)=>{if(etag!==object.etag)throw Error('cas_conflict');object={raw,etag:'e'+(++ver)};return object.etag}};
+ const readCommitted=async()=>structuredClone(committed);
+ const save=async({previous,next,owner,sourceRevision})=>{if(previous.metadata.publicationRevision!==committed.metadata.publicationRevision||owner.revision!==sourceRevision)throw Error('source_conflict');committed=structuredClone(next);writes++};
+ const mutateAndLoad=async(owner)=>{mutations++;return {committed:true,revision:owner.revision,catalog:{ok:true,summary:{catalogComplete:true,scrapsBackendOk:true},rows:[{id:'fixture-1',appid:'266210',title:'renamed',sources:['ways']}]}}};
+ return {storage,readCommitted,save,mutateAndLoad,stats:()=>({writes,mutations}),object:()=>object,clock};
+}
+let m=model();
+const prev=await m.readCommitted();
+let dailyWrites=0;
+const session=createDailyPublicationSession({storage:m.storage,write:async()=>{dailyWrites++},readCommitted:m.readCommitted,clock,revision:'daily-next'});
+await session.beforeSync(prev);
+assert.equal(parsePublication(m.object().raw,now).rows.length,3);
+const result=await runCatalogOnlyPublication({...m,revision:'manual-next'});
+assert.equal(result.status,'published');const view=parsePublication(m.object().raw,now);
+assert.equal(view.rows.length,1);assert.equal(view.rows[0].title,'renamed');assert.equal(view.prices['266210'].finalYen,100);assert.equal(view.updatedAt,prev.daily.generatedAt);assert.equal(view.prices['1249480'],undefined);
+await assert.rejects(()=>session.save({daily:prev.daily},{dailyStatus:'updated',catalogMode:'complete',scrapsBackendOk:true,dailyGeneratedAt:prev.daily.generatedAt},prev),/publication_base_changed/);
+assert.equal(dailyWrites,0);assert.equal(parsePublication(m.object().raw,now).rows.length,1);
+m=model();const owner=await beginPublicationChange({storage:m.storage,revision:'other'});
+await assert.rejects(()=>runCatalogOnlyPublication({...m,revision:'second'}),/publication_owner_pending/);
+assert.equal(m.stats().mutations,0);assert.throws(()=>parsePublication(m.object().raw,now),/publication_not_ready/);
+m=model();await assert.rejects(()=>runCatalogOnlyPublication({...m,revision:'bad',mutateAndLoad:async()=>({committed:true,revision:'wrong'})}),/catalog_source_receipt_missing/);assert.equal(m.stats().writes,0);assert.throws(()=>parsePublication(m.object().raw,now),/publication_not_ready/);
+m=model();await assert.rejects(()=>runCatalogOnlyPublication({...m,revision:'failed-save',save:async()=>{throw Error('source_conflict')}}),/source_conflict/);assert.throws(()=>parsePublication(m.object().raw,now),/publication_not_ready/);
+m=model();const prior=m.object();const incomplete=createDailyPublicationSession({storage:m.storage,write:async()=>{throw Error('unexpected_write')},readCommitted:m.readCommitted,clock,revision:'incomplete'});
+await incomplete.beforeSync(await m.readCommitted());assert.equal((await incomplete.save({}, {dailyStatus:'not_updated'},{})).status,'previous_retained_incomplete');assert.deepEqual(m.object(),prior);
+console.log('SALE_A59_OWNER PASS manual=1 stale_daily_rejected=1 parallel_owner_rejected=1 receipt_rejected=1 failed_save_closed=1 incomplete_preserved=1');
