@@ -1,5 +1,5 @@
 import {parseWaysCatalog} from '../lib/ways-public-catalog.js';
-import {runWaysCatalogUpdate} from '../lib/ways-catalog-update.js';
+import {runWaysCatalogUpdate,prepareWaysOwner,finalizeWaysOwner} from '../lib/ways-catalog-update.js';
 import {createWaysPublicationStorage} from './_ways-publication-storage.js';
 import {readWaysPublicationSources} from './_ways-publication-source.js';
 // Deliberate hard release gate: manager, label rename, sync and local core
@@ -22,4 +22,13 @@ export async function updatePublishedWays(mutate){
  if(!waysPublicationRequested())return {mutation:await mutate(),publication:{status:'disabled'}};
  assertRelease();
  return runWaysCatalogUpdate({storage:createWaysPublicationStorage(),readSources:readWaysPublicationSources,mutate});
+}
+
+export async function managerWaysOwner(phase,owner){
+ if(!waysPublicationRequested())throw Error('ways_publication_disabled');
+ assertRelease();
+ const storage=createWaysPublicationStorage();
+ if(phase==='prepare')return prepareWaysOwner({storage,revision:owner.revision});
+ if(phase==='commit')return finalizeWaysOwner({storage,owner,readSources:readWaysPublicationSources,requireReceipt:true});
+ throw Error('ways_publication_phase_invalid');
 }

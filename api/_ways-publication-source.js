@@ -4,7 +4,7 @@ import {normalizeDefinitions} from './ways-labels.js';
 const PROJECT='wispy-recipe-34518010',BRANCH='br-noisy-boat-awncea92',MAX_EDITOR=2000;
 export function decodeWaysPublicationSources(row){
  if(row?.project_id!==PROJECT||row?.branch_id!==BRANCH||Number(row.editor_count)!==1||row.editor_version!==2||!Array.isArray(row.editor_games)||!Array.isArray(row.core_games)||!Array.isArray(row.definitions)||row.editor_games.length>MAX_EDITOR||row.core_games.length>=500||row.definitions.length>MAX_EDITOR)throw Error('ways_publication_source_incomplete');
- return {editorGames:row.editor_games,coreGames:row.core_games.map(r=>({id:String(r.id||''),title:String(r.title||''),description:String(r.description||''),storeUrl:String(r.store_url||''),articleUrl:String(r.article_url||''),category:String(r.category||''),tags:Array.isArray(r.tags)?r.tags:[],refs:Array.isArray(r.refs)?r.refs:[]})),definitions:normalizeDefinitions(row.definitions),complete:{editor:true,core:true,labels:true}};
+ return {editorOwner:row.editor_owner??null,editorGames:row.editor_games,coreGames:row.core_games.map(r=>({id:String(r.id||''),title:String(r.title||''),description:String(r.description||''),storeUrl:String(r.store_url||''),articleUrl:String(r.article_url||''),category:String(r.category||''),tags:Array.isArray(r.tags)?r.tags:[],refs:Array.isArray(r.refs)?r.refs:[]})),definitions:normalizeDefinitions(row.definitions),complete:{editor:true,core:true,labels:true}};
 }
 function productionSql(){
  if(process.env.VERCEL_ENV!=='production'||process.env.HARFWAY_CORE_API_URL||process.env.WAYS_EDITOR_URL)throw Error('ways_publication_source_disabled');
@@ -26,6 +26,7 @@ export async function readWaysPublicationSources(sql=productionSql()){
  (SELECT count(*)::int FROM editor) AS editor_count,
  (SELECT theme_json#>'{_meta,version}' FROM editor LIMIT 1) AS editor_version,
  (SELECT theme_json->'games' FROM editor LIMIT 1) AS editor_games,
+ (SELECT theme_json#>'{_meta,waysPublicationOwner}' FROM editor LIMIT 1) AS editor_owner,
  COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.updated_at DESC,g.title ASC) FROM games g),'[]'::jsonb) AS core_games,
  COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'title',d.title,'excerpt',d.excerpt,'metadata',jsonb_build_object('key',d.metadata->>'key')) ORDER BY d.updated_at DESC) FROM definitions d),'[]'::jsonb) AS definitions
  `;
