@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {retryR2Read,reconcileR2Put} from '../api/_ways-publication-storage.js';
+const abort=Object.assign(new Error('transient'),{name:'AbortError'});
+let calls=0,read=0;
+assert.equal(await retryR2Read(async timeout=>{calls++;if(calls===1){assert.equal(timeout,8000);throw abort}assert.equal(timeout,5000);return 'ok'}),'ok');assert.equal(calls,2);
+const conflict=Object.assign(new Error('conflict'),{$metadata:{httpStatusCode:412}});
+calls=0;await assert.rejects(()=>retryR2Read(async()=>{calls++;throw conflict}),e=>e===conflict);assert.equal(calls,1);
+calls=0;const write=async()=>{calls++;throw abort};
+assert.equal(await reconcileR2Put({write,read:async()=>({raw:'new',etag:'e2'}),raw:'new',expectedETag:'e1'}),'e2');assert.equal(calls,1);
+await assert.rejects(()=>reconcileR2Put({write,read:async()=>({raw:'old',etag:'e1'}),raw:'new',expectedETag:'e1'}),e=>e===abort);
+await assert.rejects(()=>reconcileR2Put({write:async()=>{throw conflict},read:async()=>{read++;return {raw:'new',etag:'e2'}},raw:'new',expectedETag:'e1'}),e=>e===conflict);assert.equal(read,0);
+console.log('WAYS_A43_TRANSPORT PASS read_retry=1 conflict=2 ambiguous_write=2');
