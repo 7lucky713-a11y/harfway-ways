@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {buildWaysCatalog} from '../lib/ways-public-catalog.js';
+import {runWaysSyncOwner} from '../lib/ways-sync-owner.js';
+const g=(id,status='published',extra={})=>({id,status,title:id,video:'https://example.invalid/'+id,...extra});
+const v=buildWaysCatalog({editorGames:[g('draft','draft'),g('one'),g('no-video','published',{video:''}),g('two'),g('explicit','published',{sortOrder:0})],coreGames:[],definitions:[],complete:{editor:true,core:true,labels:true},revision:'proof'});
+assert.deepEqual(v.entries.map(x=>[x.id,x.sortOrder]),[['explicit',0],['one',1],['two',3]]);
+let events=[],enabled=true,action='link-existing',partial=false,confirmed=true;
+const deps=()=>({enabled,initialWays:['before'],fetchWays:async()=>{events.push('fresh');return ['after']},loadCore:async()=>{events.push('core');return []},planActions:ways=>({items:[{action,way:ways[0]}]}),apply:async(ways)=>{events.push('apply:'+ways[0]);return {results:[],errors:partial?['failed']:[]}},update:async fn=>{events.push('close');const mutation=await fn();events.push('publish');return {mutation,publication:{status:confirmed?'published':'publication_unconfirmed'}}}});
+enabled=false;await runWaysSyncOwner(deps());assert.deepEqual(events,['core','apply:before']);
+events=[];enabled=true;action='already-linked';await runWaysSyncOwner(deps());assert.deepEqual(events,['core']);
+events=[];action='link-existing';const ok=await runWaysSyncOwner(deps());assert.equal(ok.plan.items[0].way,'after');assert.deepEqual(events,['core','close','fresh','core','apply:after','publish']);
+events=[];partial=true;await assert.rejects(()=>runWaysSyncOwner(deps()),/partial_mutation/);assert.equal(events.includes('publish'),false);
+events=[];partial=false;confirmed=false;await assert.rejects(()=>runWaysSyncOwner(deps()),/publication_unconfirmed/);
+events=[];const blocked=deps();blocked.update=async()=>{throw Error('release_gate_pending')};await assert.rejects(()=>runWaysSyncOwner(blocked),/release_gate_pending/);assert.deepEqual(events,['core']);
+console.log('WAYS_A25_PROOF PASS sort_index=1 legacy=1 idle=1 owner=1 partial=1 unconfirmed=1 gate=1');
