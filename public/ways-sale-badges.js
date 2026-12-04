@@ -3,6 +3,8 @@
   const STEAM_API = '/api/steam-prices-public?appids=';
   const FAN_API = '/api/fanatical-prices-public?appids=';
   const BATCH_SIZE = 8;
+  const dailyMode=document.documentElement.dataset.waysSaleDaily==='1';
+  let dailyData=null, dailyLoad=null;
   const offers = new Map();
   const queued = new Set();
   const pending = new Set();
@@ -43,6 +45,28 @@
     return candidates[0] || null;
   };
 
+  // Keep the exact same 26h and offer expiry checks as SALE WATCH.
+  const fresh=(v,now)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&Date.parse(v)<=now&&now-Date.parse(v)<=26*3600000;
+  const validTime=(updatedAt,checkedAt,endsAt,now)=>fresh(updatedAt,now)&&fresh(checkedAt,now)&&(!endsAt||typeof endsAt==='string'&&Number.isFinite(Date.parse(endsAt))&&Date.parse(endsAt)>now);
+  function dailyDeal(id,now=Date.now()){
+    if(!dailyData||!/^\d{1,12}$/.test(id))return null;
+    const s=dailyData.prices[id],f=dailyData.products[id],at=dailyData.updatedAt;
+    return normalize(validTime(at,s?.checkedAt,s?.saleEndsAt,now)?s:null,validTime(at,f?.checkedAt,f?.validUntil,now)?f:null);
+  }
+  function loadDaily(){
+    if(!dailyLoad)dailyLoad=(async()=>{
+      try{
+        const r=await fetch('/api/sales-daily-reader',{cache:'no-store'});
+        if(!r.ok)throw Error('daily_reader_unavailable');
+        const data=await r.json(),obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+        if(data?.ok!==true||data.schema!=='sale-watch-daily-v1'||!fresh(data.updatedAt,Date.now())||!Array.isArray(data.rows)||data.rows.length>1500||!obj(data.prices)||!obj(data.products))throw Error('daily_reader_invalid');
+        dailyData=data;
+      }catch{dailyData=null;}
+      schedulePaint();
+    })();
+    return dailyLoad;
+  }
+
   function isPromoted(root) {
     if (root?.closest?.('.ways-ad-mobile,[data-ways-ad]')) return true;
     if (root?.id !== 'links') return false;
@@ -67,7 +91,7 @@
   function show(root) {
     if (!root) return;
     const id = steamId(root);
-    const deal = id && offers.get(id);
+    const deal = id && (dailyMode?dailyDeal(id):offers.get(id));
     const existing = root.querySelector('.hw-price-compare');
     if (!deal) { existing?.remove(); return; }
     const href = '/sales?appid=' + encodeURIComponent(id) + '&from=ways';
@@ -98,6 +122,7 @@
   }
 
   function enqueue(id) {
+    if(dailyMode){if(/^\d{1,12}$/.test(id))loadDaily();return;}
     if (!/^\d{1,12}$/.test(id) || offers.has(id) || queued.has(id) || pending.has(id)) return;
     queued.add(id);
     if (batchTimer === null) batchTimer = setTimeout(flush, 90);
@@ -113,7 +138,7 @@
 
   async function flush() {
     if (batchTimer !== null) { clearTimeout(batchTimer); batchTimer = null; }
-    if (requestActive || !queued.size) return;
+    if (dailyMode || requestActive || !queued.size) return;
     const ids = [...queued].slice(0, BATCH_SIZE);
     ids.forEach(id => { queued.delete(id); pending.add(id); });
     requestActive = true;
