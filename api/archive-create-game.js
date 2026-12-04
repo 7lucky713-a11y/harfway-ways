@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { archivePublicationReply } from './_ways-local-owner.js';
 import { createHash } from 'node:crypto';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 import { normalizeGameLinks, choosePrimaryLink } from './game-link-utils.js';
@@ -64,6 +65,7 @@ export default async function handler(req,res){
 
     if(!config.url)return res.status(503).json({ok:false,error:'core_database_not_configured',writeMode:config.mode});
     const sql=neon(config.url);
+    return await archivePublicationReply(sql,res,async reply=>{
 
     for(const link of links){
       const refHit=await sql`
@@ -71,14 +73,14 @@ export default async function handler(req,res){
         FROM core.game_refs r JOIN core.games g ON g.id=r.game_id
         WHERE r.service=${link.service} AND r.external_id=${link.externalId} LIMIT 1
       `;
-      if(refHit[0])return res.status(200).json({ok:true,created:false,game:refHit[0],duplicateBy:`${link.service}_ref`,writeMode:config.mode,links});
+      if(refHit[0])return reply(200,{ok:true,created:false,game:refHit[0],duplicateBy:`${link.service}_ref`,writeMode:config.mode,links});
     }
 
     const exactTitle=await sql`
       SELECT id,title,store_url,article_url,category,status,source_of_truth
       FROM core.games WHERE lower(title)=lower(${title}) LIMIT 1
     `;
-    if(exactTitle[0])return res.status(200).json({ok:true,created:false,game:exactTitle[0],duplicateBy:'title',writeMode:config.mode,links});
+    if(exactTitle[0])return reply(200,{ok:true,created:false,game:exactTitle[0],duplicateBy:'title',writeMode:config.mode,links});
 
     if(storeUrl){
       const storeHit=await sql`
@@ -87,14 +89,14 @@ export default async function handler(req,res){
       `;
       const canonical=canonicalStore(storeUrl);
       const duplicate=storeHit.find(g=>canonicalStore(g.store_url)===canonical||looksSameTitle(g.title,title));
-      if(duplicate)return res.status(200).json({ok:true,created:false,game:duplicate,duplicateBy:canonicalStore(duplicate.store_url)===canonical?'store_url':'normalized_title',writeMode:config.mode,links});
+      if(duplicate)return reply(200,{ok:true,created:false,game:duplicate,duplicateBy:canonicalStore(duplicate.store_url)===canonical?'store_url':'normalized_title',writeMode:config.mode,links});
     }else{
       const titlePool=await sql`
         SELECT id,title,store_url,article_url,category,status,source_of_truth
         FROM core.games LIMIT 1000
       `;
       const duplicate=titlePool.find(g=>looksSameTitle(g.title,title));
-      if(duplicate)return res.status(200).json({ok:true,created:false,game:duplicate,duplicateBy:'normalized_title',writeMode:config.mode,links});
+      if(duplicate)return reply(200,{ok:true,created:false,game:duplicate,duplicateBy:'normalized_title',writeMode:config.mode,links});
     }
 
     const base=steam?`steam-${steam.externalId}`:`${slugify(title)}-${shortHash(`${title}|${storeUrl}|${articleUrl}`)}`;
@@ -120,7 +122,8 @@ export default async function handler(req,res){
       `;
     }
 
-    return res.status(200).json({ok:true,created:true,game:rows[0],steamAppId:steam?.externalId||null,links,writeMode:config.mode});
+    return reply(200,{ok:true,created:true,game:rows[0],steamAppId:steam?.externalId||null,links,writeMode:config.mode});
+    });
   }catch(error){
     console.error('[archive-create-game]',error);
     return res.status(500).json({ok:false,error:'archive_create_game_failed'});

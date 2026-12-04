@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { archivePublicationReply } from './_ways-local-owner.js';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 import { normalizeGameLinks, choosePrimaryLink } from './game-link-utils.js';
 
@@ -33,8 +34,9 @@ export default async function handler(req,res){
     if(!config.url)return res.status(503).json({ok:false,error:'core_database_not_configured',writeMode:config.mode});
 
     const sql=neon(config.url);
+    return await archivePublicationReply(sql,res,async reply=>{
     const games=await sql`SELECT id,title,store_url FROM core.games WHERE id=${gameId} LIMIT 1`;
-    if(!games[0])return res.status(404).json({ok:false,error:'game_not_found'});
+    if(!games[0])return reply(404,{ok:false,error:'game_not_found'});
 
     for(const link of links){
       const collision=await sql`
@@ -43,7 +45,7 @@ export default async function handler(req,res){
         WHERE r.service=${link.service} AND r.external_id=${link.externalId} AND r.game_id<>${gameId}
         LIMIT 1
       `;
-      if(collision[0])return res.status(409).json({
+      if(collision[0])return reply(409,{
         ok:false,error:'game_link_already_linked',message:'この作品リンクは別ゲームに紐付いています。',
         link,existingGame:collision[0]
       });
@@ -78,7 +80,8 @@ export default async function handler(req,res){
       FROM core.game_refs WHERE game_id=${gameId}
       ORDER BY COALESCE((metadata->>'primary')::boolean,false) DESC,service,updated_at DESC
     `;
-    return res.status(200).json({ok:true,updated:true,writeMode:config.mode,game:updated[0],links:refs});
+    return reply(200,{ok:true,updated:true,writeMode:config.mode,game:updated[0],links:refs});
+    });
   }catch(error){
     console.error('[archive-update-links]',error);
     return res.status(500).json({ok:false,error:'archive_update_links_failed'});

@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { archivePublicationReply } from './_ways-local-owner.js';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
 const STORE_SERVICES=new Set([
@@ -37,12 +38,13 @@ export default async function handler(req,res){
     if(!config.url)return res.status(503).json({ok:false,error:'core_database_not_configured',writeMode:config.mode});
 
     const sql=neon(config.url);
+    return await archivePublicationReply(sql,res,async reply=>{
     const gameRows=await sql`
       SELECT id,title,source_of_truth,store_url,article_url,status
       FROM core.games WHERE id=${gameId} LIMIT 1
     `;
     const game=gameRows[0];
-    if(!game)return res.status(404).json({ok:false,error:'game_not_found'});
+    if(!game)return reply(404,{ok:false,error:'game_not_found'});
 
     const refs=await sql`
       SELECT service,external_id,external_url,metadata
@@ -58,14 +60,14 @@ export default async function handler(req,res){
       await sql`DELETE FROM core.content_game_links WHERE game_id=${gameId}`;
       await sql`UPDATE core.content_assets SET game_id=NULL WHERE game_id=${gameId}`;
       await sql`DELETE FROM core.games WHERE id=${gameId}`;
-      return res.status(200).json({
+      return reply(200,{
         ok:true,deletedGame:true,unlinkedOnly:false,gameId,title:game.title,
         removedArticleLinks:articleLinks,removedRefs:refs.length,writeMode:config.mode
       });
     }
 
     if(!articleUrl){
-      return res.status(409).json({
+      return reply(409,{
         ok:false,error:'shared_game_cannot_be_deleted',
         message:'このゲームは他コンテンツで使われているため本体削除できません。記事URLを指定して紐付けだけ解除してください。',
         game:{id:game.id,title:game.title,sourceOfTruth:game.source_of_truth},
@@ -78,9 +80,10 @@ export default async function handler(req,res){
     if(content){
       await sql`DELETE FROM core.content_game_links WHERE content_id=${content.id} AND game_id=${gameId}`;
     }
-    return res.status(200).json({
+    return reply(200,{
       ok:true,deletedGame:false,unlinkedOnly:true,gameId,title:game.title,
       articleUrl,protectedRefs:nonStoreRefs.map(r=>r.service),writeMode:config.mode
+    });
     });
   }catch(error){
     console.error('[archive-delete-game]',error);

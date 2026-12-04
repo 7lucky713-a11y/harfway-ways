@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { archivePublicationReply } from './_ways-local-owner.js';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
 function clean(value,max=4000){return String(value||'').trim().slice(0,max)}
@@ -57,12 +58,13 @@ export default async function handler(req,res){
     if(!config.url)return res.status(503).json({ok:false,error:'core_database_not_configured',writeMode:config.mode});
 
     const sql=neon(config.url);
+    return await archivePublicationReply(sql,res,async reply=>{
     const gameRows=await sql`
       SELECT id,title,store_url,article_url,category,status,source_of_truth
       FROM core.games WHERE id=${gameId} LIMIT 1
     `;
     const game=gameRows[0];
-    if(!game)return res.status(404).json({ok:false,error:'game_not_found'});
+    if(!game)return reply(404,{ok:false,error:'game_not_found'});
 
     if(appId){
       const collision=await sql`
@@ -72,7 +74,7 @@ export default async function handler(req,res){
         WHERE r.service='steam' AND r.external_id=${appId} AND r.game_id<>${gameId}
         LIMIT 1
       `;
-      if(collision[0])return res.status(409).json({ok:false,error:'steam_app_id_already_linked',message:'このSteamページは別ゲームに紐付いています。',existingGame:collision[0]});
+      if(collision[0])return reply(409,{ok:false,error:'steam_app_id_already_linked',message:'このSteamページは別ゲームに紐付いています。',existingGame:collision[0]});
     }
 
     const previousStoreUrl=String(game.store_url||'');
@@ -102,7 +104,7 @@ export default async function handler(req,res){
       FROM core.games WHERE id=${gameId} LIMIT 1
     `;
 
-    return res.status(200).json({
+    return reply(200,{
       ok:true,
       updated:true,
       writeMode:config.mode,
@@ -111,6 +113,7 @@ export default async function handler(req,res){
       steamAppId:appId||null,
       previous:{storeUrl:previousStoreUrl,refs:previousRefs},
       cleared:!appId
+    });
     });
   }catch(error){
     console.error('[archive-update-store]',error);

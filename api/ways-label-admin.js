@@ -1,5 +1,8 @@
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
+import {waysPublicationRequested} from './_ways-publication.js';
+import {localWaysOwner} from './_ways-local-owner.js';
+import {saveLabelAtomically} from '../lib/ways-label-owner.js';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 const LABEL_PREFIX = '__ways_label:';
@@ -145,6 +148,15 @@ export default async function handler(req, res) {
     const url = databaseUrl();
     if (!url) return res.status(503).json({ ok: false, error: 'core_database_not_configured' });
     const sql = neon(url);
+
+    if(waysPublicationRequested()){
+      const before=JSON.stringify(state);
+      const affectedGames=key===name?count:renameLabelInState(state,key,name);
+      const next={...state,_meta:{...state._meta,version:2,source:'manager-preview',savedAt:new Date().toISOString()}};
+      const result=await localWaysOwner(sql,()=>saveLabelAtomically(sql,{before,next:JSON.stringify(next),key,name,description,id:stableId(name)}));
+      if(result.publication.status!=='published')return res.status(503).json({ok:false,persisted:true,error:'ways_publication_unconfirmed',waysPublication:result.publication});
+      return res.status(200).json({ok:true,preview:false,persisted:true,renamed:key!==name,affectedGames,label:{oldKey:key,key:name,name,description,count:affectedGames},waysPublication:result.publication});
+    }
 
     const duplicate = await sql`
       SELECT id, title, metadata

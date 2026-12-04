@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {runLocalOwner,verifyLocalWaysDb,archivePublicationReply} from '../api/_ways-local-owner.js';
+import {saveLabelAtomically} from '../lib/ways-label-owner.js';
+let calls=[];
+const deps={enabled:true,verify:async()=>calls.push('identity'),update:async work=>{calls.push('close');const mutation=await work();calls.push('publish');return {mutation,publication:{status:'published'}}},work:async()=>{calls.push('write');return 1}};
+await runLocalOwner(deps);assert.deepEqual(calls,['identity','close','write','publish']);
+calls=[];await runLocalOwner({...deps,enabled:false});assert.deepEqual(calls,['write']);
+calls=[];await assert.rejects(()=>runLocalOwner({...deps,verify:async()=>{throw Error('wrong')}}),/wrong/);assert.deepEqual(calls,[]);
+calls=[];await assert.rejects(()=>runLocalOwner({...deps,update:async()=>{throw Error('gate')}}),/gate/);assert.deepEqual(calls,['identity']);
+await verifyLocalWaysDb(async()=>[{project_id:'wispy-recipe-34518010',branch_id:'br-noisy-boat-awncea92'}]);
+await assert.rejects(()=>verifyLocalWaysDb(async()=>[{project_id:'wrong'}]),/identity/);
+const res={status(n){this.n=n;return this},json(body){return {status:this.n,body}}};
+let result=await archivePublicationReply(null,res,reply=>reply(409,{ok:false,error:'duplicate'}),async(_,fn)=>({mutation:await fn(),publication:{status:'disabled'}}));assert.deepEqual(result,{status:409,body:{ok:false,error:'duplicate'}});
+result=await archivePublicationReply(null,res,reply=>reply(200,{ok:true}),async(_,fn)=>({mutation:await fn(),publication:{status:'publication_unconfirmed'}}));assert.equal(result.status,503);assert.equal(result.body.sourceResult,'committed');
+let queries=0;const args={before:'{}',next:'{}',key:'old',name:'new',description:'d',id:'label'};
+await saveLabelAtomically(async(strings,...values)=>{queries++;assert.match(strings.join('?'),/WITH existing AS/);assert.match(strings.join('?'),/FROM changed/);assert.match(strings.join('?'),/theme_json=.*::jsonb/);return [{editor_count:1,label_count:1}]},args);assert.equal(queries,1);
+await assert.rejects(()=>saveLabelAtomically(async()=>[{editor_count:0,label_count:0}],args),/conflict/);
+for(const path of ['archive-create-game','archive-delete-game','archive-update-links','archive-update-store']){const src=await readFile(new URL('../api/'+path+'.js',import.meta.url),'utf8');assert.match(src,/return await archivePublicationReply\(sql,res,async reply=>/)}
+console.log('WAYS_A27_PROOF PASS owner=1 legacy=1 identity=3 gate=1 response=2 atomic_label=2 wiring=4');
