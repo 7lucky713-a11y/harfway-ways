@@ -12,6 +12,6 @@ assert.equal('labelCatalog' in await readPublishedWays(read,false),false);assert
 await assert.rejects(()=>readPublishedWays(async()=>JSON.stringify({schema:'ways-catalog-public-v1',status:'closed',revision:'proof'})),/not_ready/);
 assert.equal(waysPublicationRequested({VERCEL_ENV:'preview',WAYS_PUBLICATION_ENABLED:'1'}),false);
 assert.equal(waysPublicationRequested({VERCEL_ENV:'production',WAYS_PUBLICATION_ENABLED:'1'}),true);
-await assert.rejects(()=>loadPublishedWays(true),/release_gate_pending/);
+await assert.rejects(()=>loadPublishedWays(true),/ways_reader_mode_invalid/);
 let mutations=0;const result=await updatePublishedWays(async()=>++mutations);assert.equal(mutations,1);assert.equal(result.publication.status,'disabled');
 console.log('WAYS_CURRENT_BASE_PROOF PASS source_read=1 projection=1 identity_guard=4 reader=3 release_gate=1 legacy=1');
