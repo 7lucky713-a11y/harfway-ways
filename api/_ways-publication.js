@@ -1,0 +1,25 @@
+import {parseWaysCatalog} from '../lib/ways-public-catalog.js';
+import {runWaysCatalogUpdate} from '../lib/ways-catalog-update.js';
+import {createWaysPublicationStorage} from './_ways-publication-storage.js';
+import {readWaysPublicationSources} from './_ways-publication-source.js';
+// Deliberate hard release gate: manager, label rename, sync and local core
+// writers must share the same ownership protocol before activation.
+const RELEASE_VERIFIED=false;
+export function waysPublicationRequested(env=process.env){return env.VERCEL_ENV==='production'&&env.WAYS_PUBLICATION_ENABLED==='1'}
+function assertRelease(){if(!RELEASE_VERIFIED)throw Error('ways_publication_release_gate_pending')}
+export async function readPublishedWays(read,includeLabels=false){
+ const p=parseWaysCatalog(await read());
+ const methods={id:0,steam:0,store:0,title:0};let matched=0;
+ for(const e of p.entries)if(e.coreLinked){matched++;if(Object.hasOwn(methods,e.coreMatch))methods[e.coreMatch]++}
+ return {ok:true,source:p.source,updatedAt:p.updatedAt,entries:p.entries,count:p.count,core:{ok:true,matched,total:p.count,version:'0.3',methods},...(includeLabels?{labelCatalog:p.labelCatalog}:{})};
+}
+export async function loadPublishedWays(includeLabels){
+ assertRelease();
+ const storage=createWaysPublicationStorage();
+ return readPublishedWays(async()=>(await storage.readVersion()).raw,includeLabels);
+}
+export async function updatePublishedWays(mutate){
+ if(!waysPublicationRequested())return {mutation:await mutate(),publication:{status:'disabled'}};
+ assertRelease();
+ return runWaysCatalogUpdate({storage:createWaysPublicationStorage(),readSources:readWaysPublicationSources,mutate});
+}

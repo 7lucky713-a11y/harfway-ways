@@ -1,3 +1,4 @@
+import {waysPublicationRequested,loadPublishedWays} from './_ways-publication.js';
 import { loadLabelCatalog, buildLabelCatalog, normalizeDefinitions } from './ways-labels.js';
 import {localCoreBundleAvailable,loadCoreLabelBundle} from './_ways-core-label-bundle.js';
 import staticGamesHandler from './games.js';
@@ -184,6 +185,10 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
+  if(waysPublicationRequested()){
+    try{return res.status(200).json(await loadPublishedWays(req.query?.includeLabels==='1'))}
+    catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
+  }
   try {
     const editor = await fetchEditorGames();
     const includeLabels=req.query?.includeLabels==='1';

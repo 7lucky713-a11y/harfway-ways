@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {readWaysPublicationSources,decodeWaysPublicationSources} from '../api/_ways-publication-source.js';
+import {readPublishedWays,waysPublicationRequested,loadPublishedWays,updatePublishedWays} from '../api/_ways-publication.js';
+import {fixtureWaysCatalog,buildWaysCatalog} from '../lib/ways-public-catalog.js';
+const row={project_id:'wispy-recipe-34518010',branch_id:'br-noisy-boat-awncea92',editor_count:1,editor_version:2,editor_games:[{id:'way',title:'Editor',status:'published',video:'https://example.invalid/v',labels:['raw']},{id:'draft',title:'Private draft',status:'draft',video:'https://example.invalid/private'}],core_games:[{id:'way',title:'Core',refs:[]}],definitions:[{id:'l',title:'Label',metadata:{key:'raw'},excerpt:''}]};
+let reads=0;const s=await readWaysPublicationSources(async()=>{reads++;return [row]});assert.equal(reads,1);
+const v=buildWaysCatalog({...s,revision:'proof'});assert.equal(v.entries.length,1);assert.equal(v.entries[0].title,'Core');assert.equal(v.labelCatalog.assignments.way[0],'Label');
+for(const patch of [{branch_id:'wrong'},{editor_version:1},{editor_count:0},{core_games:Array(500).fill({})}])assert.throws(()=>decodeWaysPublicationSources({...row,...patch}),/incomplete/);
+let objectReads=0;const read=async()=>{objectReads++;return fixtureWaysCatalog()};
+const p=await readPublishedWays(read,true);assert.equal(p.count,2);assert.equal(p.labelCatalog.count,1);assert.equal(p.core.ok,true);assert.equal(objectReads,1);
+assert.equal('labelCatalog' in await readPublishedWays(read,false),false);assert.equal(objectReads,2);
+await assert.rejects(()=>readPublishedWays(async()=>JSON.stringify({schema:'ways-catalog-public-v1',status:'closed',revision:'proof'})),/not_ready/);
+assert.equal(waysPublicationRequested({VERCEL_ENV:'preview',WAYS_PUBLICATION_ENABLED:'1'}),false);
+assert.equal(waysPublicationRequested({VERCEL_ENV:'production',WAYS_PUBLICATION_ENABLED:'1'}),true);
+await assert.rejects(()=>loadPublishedWays(true),/release_gate_pending/);
+let mutations=0;const result=await updatePublishedWays(async()=>++mutations);assert.equal(mutations,1);assert.equal(result.publication.status,'disabled');
+console.log('WAYS_CURRENT_BASE_PROOF PASS source_read=1 projection=1 identity_guard=4 reader=3 release_gate=1 legacy=1');
