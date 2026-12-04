@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {fetchDailySale,priceTimeValid} from '../lib/sale-daily-browser.js';
+import {previewDailyView} from '../lib/sale-daily-view.js';
+const now=Date.now(),data=previewDailyView(now);let calls=0;
+const result=await fetchDailySale(async(url,opts)=>{calls++;assert.equal(url,'/api/sales-daily-reader');assert.equal(opts.cache,'no-store');return {ok:true,json:async()=>data}},now);
+assert.equal(calls,1);assert.equal(result.rows.length,3);assert.equal(result.prices['266210'].finalYen,100);
+await assert.rejects(()=>fetchDailySale(async()=>{calls++;return {ok:false}},now),/unavailable/);assert.equal(calls,2);
+await assert.rejects(()=>fetchDailySale(async()=>({ok:true,json:async()=>({...data,updatedAt:new Date(now-27*3600000).toISOString()})}),now),/invalid/);
+assert.equal(priceTimeValid(data.updatedAt,data.updatedAt,null,now),true);
+assert.equal(priceTimeValid(data.updatedAt,data.updatedAt,new Date(now-1).toISOString(),now),false);
+assert.equal(priceTimeValid(data.updatedAt,data.updatedAt,null,now+27*3600000),false);
+console.log('DAILY_READER_PROOF 6/6 PASS');
