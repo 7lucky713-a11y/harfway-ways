@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+// This isolated unit-test process must not inherit live activation flags.
+process.env.VERCEL_ENV='preview';
+delete process.env.WAYS_PUBLICATION_ENABLED;
+delete process.env.WAYS_PUBLICATION_WRITES_ENABLED;
 import {readWaysPublicationSources,decodeWaysPublicationSources} from '../api/_ways-publication-source.js';
 import {readPublishedWays,waysPublicationRequested,loadPublishedWays,updatePublishedWays} from '../api/_ways-publication.js';
 import {fixtureWaysCatalog,buildWaysCatalog} from '../lib/ways-public-catalog.js';
