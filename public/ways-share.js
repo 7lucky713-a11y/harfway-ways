@@ -225,7 +225,7 @@
 
   async function load() {
     try {
-      const data = await fetch(LIVE, { cache: 'no-store' }).then(r => r.json());
+      const data = await (window.__WAYS_GAMES_LOAD ?? fetch(LIVE, { cache: 'no-store' }).then(r => r.json()));
       live = Array.isArray(data?.entries) ? data.entries : [];
       byId = new Map(live.map(game => [String(game.id || ''), game]));
     } catch {

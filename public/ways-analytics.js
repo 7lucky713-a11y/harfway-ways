@@ -276,10 +276,9 @@
     endState(mobile, true);
   });
 
-  fetch(GAMES, { cache: 'no-store' })
-    .then(r => r.json())
+  (window.__WAYS_GAMES_LOAD ?? fetch(GAMES, { cache: 'no-store' }).then(r => r.json()))
     .then(data => {
-      games = (data.entries || []).filter(g => g?.id);
+      games = (data?.entries || []).filter(g => g?.id);
       for (const g of games) byTitle.set(String(g.title || '').trim(), g);
       if (page === 'archive') setupArchive();
       else {
