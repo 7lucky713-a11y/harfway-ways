@@ -1,4 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
+import {runtimeStorageProbe} from './_ways-runtime-storage-probe.js';
 import {managerWaysOwner,managerWaysCheck} from './_ways-publication.js';
 export const config={maxDuration:60};
 export function ownerAuthorized(req,env=process.env){
@@ -13,6 +14,9 @@ export default async function handler(req,res){
  if(req.method!=='POST')return res.status(405).json({ok:false,error:'method_not_allowed'});
  if(!ownerAuthorized(req))return res.status(401).json({ok:false,error:'unauthorized'});
  let body;try{body=typeof req.body==='string'?JSON.parse(req.body):req.body}catch{return res.status(400).json({ok:false,error:'invalid_body'})}
+ if(body?.phase==='storage-check'){
+  try{return res.status(200).json(await runtimeStorageProbe(body.transport,body.write===true))}catch{return res.status(503).json({ok:false,error:'ways_storage_probe_unavailable'})}
+ }
  if(body?.phase==='check'){
   try{return res.status(200).json({ok:true,...await managerWaysCheck()})}catch{return res.status(503).json({ok:false,error:'ways_owner_unavailable'})}
  }

@@ -1,13 +1,13 @@
 import {S3Client,GetObjectCommand,PutObjectCommand,DeleteObjectCommand} from '@aws-sdk/client-s3';
 import {assertWriterMode} from '../lib/ways-release-mode.js';
 const KEY='publication/ways/v1/current.json',MAX=2*1024*1024;
-function createStorage(key,env,proof=false){
+function createStorage(key,env,proof=false,transport='default'){
  const account=env.SALE_PUBLICATION_R2_ACCOUNT_ID,accessKeyId=env.SALE_PUBLICATION_R2_ACCESS_KEY_ID,secretAccessKey=env.SALE_PUBLICATION_R2_SECRET_ACCESS_KEY,bucket=env.SALE_PUBLICATION_R2_BUCKET;
  if(!/^[a-f0-9]{32}$/i.test(account||'')||!accessKeyId||!secretAccessKey||bucket!=='harf-way-publication')throw Error('ways_publication_storage_unconfigured');
- const client=new S3Client({region:'auto',endpoint:'https://'+account+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
+ const client=new S3Client({region:'auto',endpoint:'https://'+account+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},maxAttempts:1,...(transport==='path'?{forcePathStyle:true,requestChecksumCalculation:'WHEN_REQUIRED',responseChecksumValidation:'WHEN_REQUIRED'}:{})});
  async function run(command,consume){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8000);
-  try{return await consume(await client.send(command,{abortSignal:ctrl.signal}))}finally{clearTimeout(timer)}
+  try{return await consume(await client.send(command,{abortSignal:ctrl.signal}))}catch(e){console.warn('[ways-r2]',command.constructor.name,e?.name||'Error',Number(e?.$metadata?.httpStatusCode)||0);throw e}finally{clearTimeout(timer)}
  }
  return {
   close(){client.destroy()},
@@ -36,4 +36,11 @@ export function createWaysMaintenanceStorage(env=process.env){
 export function createWaysProofStorage(revision,env=process.env){
  if(env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!=='preview/infra-001-a31-r2-proof-20261204'||typeof revision!=='string'||!/^a31-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(revision))throw Error('ways_proof_scope');
  return createStorage('__infra-proof/a31/'+revision+'.json',env,true);
+}
+
+export function createWaysRuntimeProbeStorage({revision,transport='default'}){
+ if(process.env.VERCEL_ENV!=='production'||!['default','path'].includes(transport))throw Error('ways_runtime_probe_scope');
+ if(revision===undefined)return createStorage(KEY,process.env,false,transport);
+ if(!/^a41-[0-9a-f-]{36}$/.test(revision))throw Error('ways_runtime_probe_scope');
+ return createStorage('__infra-proof/a41/'+revision+'.json',process.env,true,transport);
 }
