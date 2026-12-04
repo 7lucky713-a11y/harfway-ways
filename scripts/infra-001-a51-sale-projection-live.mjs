@@ -1,0 +1,12 @@
+import {neon} from '@neondatabase/serverless';
+import {isDeepStrictEqual} from 'node:util';
+import {readSnapshot,readPublicSaleSnapshot,snapshotSaleItems} from '../api/_sales-snapshot-store.js';
+if(process.env.VERCEL_ENV!=='preview'||process.env.VERCEL_GIT_COMMIT_REF!=='preview/infra-001-a51-sale-projection-live-20261204'||!process.env.DATABASE_URL||process.env.WAYS_DATABASE_URL)throw Error('scope');
+const sql=neon(process.env.DATABASE_URL);
+const id=await sql`SELECT current_setting('neon.project_id',true) AS project_id,current_setting('neon.branch_id',true) AS branch_id`;
+if(id[0]?.project_id!=='wispy-recipe-34518010'||id[0]?.branch_id!=='br-noisy-boat-awncea92')throw Error('identity');
+const old=await readSnapshot(),next=await readPublicSaleSnapshot(sql);
+const a=snapshotSaleItems(old),b=snapshotSaleItems(next);
+const eq=isDeepStrictEqual(a,b)&&isDeepStrictEqual(old.generatedAt,next.generatedAt);
+console.log('SALE_A51_LIVE '+JSON.stringify({states:Object.keys(old.states).length,candidates:next.states.length,items:a.length,exact: eq,generatedAtSame:old.generatedAt===next.generatedAt}));
+if(!eq)throw Error('parity');
