@@ -1,3 +1,4 @@
+import {steamLinkIndex} from '../lib/ways-steam-link-index.js';
 import {waysPublicationRequested,loadPublishedWays} from './_ways-publication.js';
 import { loadLabelCatalog, buildLabelCatalog, normalizeDefinitions } from './ways-labels.js';
 import {localCoreBundleAvailable,loadCoreLabelBundle} from './_ways-core-label-bundle.js';
@@ -185,6 +186,11 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
+  if(req.query?.view==='steam-ids'){
+    if(!waysPublicationRequested())return res.status(503).json({ok:false,error:'ways_catalog_not_ready'});
+    try{return res.status(200).json(steamLinkIndex(await loadPublishedWays(false)))}
+    catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
+  }
   if(waysPublicationRequested()){
     try{return res.status(200).json(await loadPublishedWays(req.query?.includeLabels==='1'))}
     catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}

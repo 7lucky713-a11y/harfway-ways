@@ -1,5 +1,5 @@
 (()=>{
-  const CATALOG='/api/games-live';
+  const CATALOG='/api/games-live?view=steam-ids';
   const share=new URLSearchParams(location.search).get('_vercel_share')||'';
   const waysAppIds=new Set();
   let ready=false;
@@ -58,12 +58,8 @@
       const r=await fetch(CATALOG,{cache:'default'});
       if(!r.ok)throw Error('ways_catalog_unavailable');
       const j=await r.json();
-      if(j?.ok!==true||j.source!=='published-ways-catalog'||!Array.isArray(j.entries))throw Error('ways_catalog_unavailable');
-      for(const g of j.entries){
-        if(g?.status!=='published'||!g.video)continue;
-        const appid=appIdFromUrl(g.storeUrl);
-        if(/^\d+$/.test(appid))waysAppIds.add(appid);
-      }
+      if(j?.ok!==true||j.source!=='published-ways-catalog'||j.schema!=='ways-steam-link-index-v1'||!Array.isArray(j.ids)||j.ids.length>2000||j.count!==j.ids.length||j.ids.some(id=>typeof id!=='string'||!/^\d{1,12}$/.test(id))||new Set(j.ids).size!==j.ids.length)throw Error('ways_catalog_unavailable');
+      for(const appid of j.ids)waysAppIds.add(appid);
       ready=true;
       rewrite();
       const grid=document.querySelector('#grid');
