@@ -1,11 +1,13 @@
 import {parseWaysCatalog} from '../lib/ways-public-catalog.js';
+import {waysReaderRequested,waysWriterRequested,assertWriterMode,assertReaderMode} from '../lib/ways-release-mode.js';
+export {waysWriterRequested};
 import {runWaysCatalogUpdate,prepareWaysOwner,finalizeWaysOwner} from '../lib/ways-catalog-update.js';
 import {createWaysPublicationStorage} from './_ways-publication-storage.js';
 import {readWaysPublicationSources} from './_ways-publication-source.js';
 // Deliberate hard release gate: manager, label rename, sync and local core
 // writers must share the same ownership protocol before activation.
 const RELEASE_VERIFIED=false;
-export function waysPublicationRequested(env=process.env){return env.VERCEL_ENV==='production'&&env.WAYS_PUBLICATION_ENABLED==='1'}
+export const waysPublicationRequested=waysReaderRequested;
 function assertRelease(){if(!RELEASE_VERIFIED)throw Error('ways_publication_release_gate_pending')}
 export async function readPublishedWays(read,includeLabels=false){
  const p=parseWaysCatalog(await read());
@@ -14,19 +16,19 @@ export async function readPublishedWays(read,includeLabels=false){
  return {ok:true,source:p.source,updatedAt:p.updatedAt,entries:p.entries,count:p.count,core:{ok:true,matched,total:p.count,version:'0.3',methods},...(includeLabels?{labelCatalog:p.labelCatalog}:{})};
 }
 export async function loadPublishedWays(includeLabels){
- assertRelease();
+ assertRelease();assertReaderMode();
  const storage=createWaysPublicationStorage();
  return readPublishedWays(async()=>(await storage.readVersion()).raw,includeLabels);
 }
 export async function updatePublishedWays(mutate){
- if(!waysPublicationRequested())return {mutation:await mutate(),publication:{status:'disabled'}};
- assertRelease();
+ if(!waysWriterRequested())return {mutation:await mutate(),publication:{status:'disabled'}};
+ assertRelease();assertWriterMode();
  return runWaysCatalogUpdate({storage:createWaysPublicationStorage(),readSources:readWaysPublicationSources,mutate});
 }
 
 export async function managerWaysOwner(phase,owner){
- if(!waysPublicationRequested())throw Error('ways_publication_disabled');
- assertRelease();
+ if(!waysWriterRequested())throw Error('ways_publication_disabled');
+ assertRelease();assertWriterMode();
  const storage=createWaysPublicationStorage();
  if(phase==='prepare')return prepareWaysOwner({storage,revision:owner.revision});
  if(phase==='commit')return finalizeWaysOwner({storage,owner,readSources:readWaysPublicationSources,requireReceipt:true});

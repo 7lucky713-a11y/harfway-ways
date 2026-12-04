@@ -1,7 +1,8 @@
 import {S3Client,GetObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
+import {assertWriterMode} from '../lib/ways-release-mode.js';
 const KEY='publication/ways/v1/current.json',MAX=2*1024*1024;
 export function createWaysPublicationStorage(){
- if(process.env.VERCEL_ENV!=='production'||process.env.WAYS_PUBLICATION_ENABLED!=='1')throw Error('ways_publication_storage_disabled');
+ assertWriterMode();
  const account=process.env.SALE_PUBLICATION_R2_ACCOUNT_ID,accessKeyId=process.env.SALE_PUBLICATION_R2_ACCESS_KEY_ID,secretAccessKey=process.env.SALE_PUBLICATION_R2_SECRET_ACCESS_KEY,bucket=process.env.SALE_PUBLICATION_R2_BUCKET;
  if(!/^[a-f0-9]{32}$/i.test(account||'')||!accessKeyId||!secretAccessKey||bucket!=='harf-way-publication')throw Error('ways_publication_storage_unconfigured');
  const client=new S3Client({region:'auto',endpoint:'https://'+account+'.r2.cloudflarestorage.com',credentials:{accessKeyId,secretAccessKey},maxAttempts:1});

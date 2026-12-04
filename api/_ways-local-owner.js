@@ -1,4 +1,4 @@
-import {waysPublicationRequested,updatePublishedWays} from './_ways-publication.js';
+import {waysWriterRequested,updatePublishedWays} from './_ways-publication.js';
 export async function verifyLocalWaysDb(sql){
  const rows=await sql`SELECT current_setting('neon.project_id',true) AS project_id,current_setting('neon.branch_id',true) AS branch_id`;
  if(rows.length!==1||rows[0].project_id!=='wispy-recipe-34518010'||rows[0].branch_id!=='br-noisy-boat-awncea92')throw Error('ways_local_owner_identity');
@@ -9,7 +9,7 @@ export async function runLocalOwner({enabled,verify,update,work}){
  return update(work);
 }
 export async function localWaysOwner(sql,work){
- return runLocalOwner({enabled:waysPublicationRequested(),verify:()=>verifyLocalWaysDb(sql),update:updatePublishedWays,work});
+ return runLocalOwner({enabled:waysWriterRequested(),verify:()=>verifyLocalWaysDb(sql),update:updatePublishedWays,work});
 }
 export async function archivePublicationReply(sql,res,work,run=localWaysOwner){
  const result=await run(sql,()=>work((status,body)=>({status,body})));

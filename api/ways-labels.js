@@ -90,6 +90,12 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
 
+  // Lazy import avoids source decoder / labels module cycle.
+  const {waysPublicationRequested,loadPublishedWays}=await import('./_ways-publication.js');
+  if(waysPublicationRequested()){
+    try{return res.status(200).json((await loadPublishedWays(true)).labelCatalog)}
+    catch{return res.status(503).json({ok:false,error:'labels_unavailable'})}
+  }
   try {
     const key = process.env.WAYS_EDITOR_ADMIN_KEY;
     if (!key) throw new Error('WAYS_EDITOR_ADMIN_KEY_missing');
