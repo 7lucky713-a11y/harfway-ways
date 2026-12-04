@@ -1,5 +1,5 @@
 import {
-  readSnapshot,
+  readPublicSaleSnapshot,
   snapshotSaleItems,
   SALES_PUBLIC_MAX_AGE_HOURS,
 } from './_sales-snapshot-store.js';
@@ -60,7 +60,7 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
 
   try {
-    const snapshot = await readSnapshot();
+    const snapshot = await readPublicSaleSnapshot();
     const items = snapshot ? snapshotSaleItems(snapshot) : [];
 
     if (items.length) {

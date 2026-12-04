@@ -169,3 +169,30 @@ export function snapshotSaleItems(snapshot, maxAgeHours = SALES_PUBLIC_MAX_AGE_H
     })
     .sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ja'));
 }
+
+// Read only sale candidates for the public strip, not all prices or internal metadata.
+// JSON (not JSONB) preserves the order of the stored state object.
+export async function readPublicSaleSnapshot(sql=getSql()) {
+  const rows=await sql`
+    WITH snapshot AS (
+      SELECT body_text::json AS body, updated_at
+      FROM core.contents
+      WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot'
+        AND source='sale-watch' AND status='active'
+      LIMIT 1
+    )
+    SELECT json_typeof(body) AS body_type, body->'version' AS version,
+      json_typeof(body->'states') AS states_type, body->'generatedAt' AS generated_at,
+      updated_at,
+      (SELECT COALESCE(json_agg(value ORDER BY ord),'[]'::json)
+       FROM json_each(CASE WHEN json_typeof(body->'states')='object'
+                           THEN body->'states' ELSE '{}'::json END) WITH ORDINALITY AS s(key,value,ord)
+       WHERE value->'onSale' IS NOT NULL
+         AND (value->'onSale')::jsonb NOT IN ('false'::jsonb,'null'::jsonb,'0'::jsonb,'""'::jsonb)
+      ) AS candidates
+    FROM snapshot`;
+  if(!rows.length)return null;
+  const r=rows[0];
+  if(rows.length!==1||r.body_type!=='object'||r.version!==SALES_SNAPSHOT_VERSION||r.states_type!=='object'||!Array.isArray(r.candidates))throw Error('sale_snapshot_corrupt');
+  return {generatedAt:r.generated_at||null,updatedAt:r.updated_at||null,states:r.candidates};
+}

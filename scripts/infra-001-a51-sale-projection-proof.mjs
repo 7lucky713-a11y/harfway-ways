@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readPublicSaleSnapshot,snapshotSaleItems} from '../api/_sales-snapshot-store.js';
+const now=new Date().toISOString();
+const valid={body_type:'object',version:1,states_type:'object',generated_at:now,updated_at:now,candidates:[{title:'A',appid:'1',onSale:true,checkedAt:now},{title:'B',appid:'2',onSale:true,checkedAt:'invalid'}]};
+let calls=0;
+const out=await readPublicSaleSnapshot(async(strings,...values)=>{calls++;const q=strings.join('?');assert.match(q,/json_agg\(value ORDER BY ord\)/);assert.match(q,/source='sale-watch'/);assert.match(q,/status='active'/);assert.ok(values.includes('runtime-sale-watch-live-v1'));return [valid]});
+assert.equal(calls,1);assert.equal(snapshotSaleItems(out).length,1);assert.equal(await readPublicSaleSnapshot(async()=>[]),null);
+await assert.rejects(()=>readPublicSaleSnapshot(async()=>[{...valid,version:2}]),/corrupt/);
+await assert.rejects(()=>readPublicSaleSnapshot(async()=>[{...valid,states_type:'array'}]),/corrupt/);
+console.log('SALE_A51_PROJECTION PASS checks=4');
