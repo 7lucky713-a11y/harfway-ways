@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {previewInput} from '../lib/sale-daily-view.js';
+import {makePriceCache,parsePriceCache,publishPriceCache} from '../lib/sale-price-cache.mjs';
+const now=Date.now(),daily=previewInput(now),meta={dailyStatus:'updated',catalogMode:'complete',scrapsBackendOk:true,failedChecks:0};
+let hit=null,n=0;const storage={readVersionOrMissing:async()=>hit,readVersion:async()=>hit,putConditional:async(raw,expected)=>{assert.equal(expected,hit?.etag??null);hit={raw,etag:'e'+(++n)};return hit.etag}};
+const p=makePriceCache(daily,meta,now);assert.equal(p.ids.length,3);assert.equal(p.rows,undefined);assert.equal(p.products['1249480'].price,300);
+assert.equal((await publishPriceCache(storage,daily,meta,now)).status,'saved');assert.equal((await publishPriceCache(storage,daily,meta,now)).status,'unchanged');assert.equal(n,1);
+const later=previewInput(now+1000);assert.equal((await publishPriceCache(storage,later,meta,now+1000)).status,'saved');assert.equal(n,2);
+await assert.rejects(()=>publishPriceCache(storage,daily,meta,now+1000),/newer_exists/);
+assert.throws(()=>makePriceCache(daily,{...meta,failedChecks:1},now),/incomplete/);
+assert.throws(()=>makePriceCache({...daily,prices:{}},meta,now),/coverage/);
+assert.throws(()=>parsePriceCache(hit.raw,now+27*3600000),/invalid/);
+assert.equal(parsePriceCache(hit.raw,now+27*3600000,false).ids.length,3);
+console.log('A94 price-only shadow PASS projection, CAS, idempotence, newer fence, incomplete refusal, coverage, expiry');

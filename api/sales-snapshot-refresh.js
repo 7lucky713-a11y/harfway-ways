@@ -1,3 +1,4 @@
+import {shadowDailyPriceCache} from './_sale-price-cache-shadow.js';
 import waysCoreSync from './ways-core-sync.js';
 import salesCatalog from './sales-catalog.js';
 import { runDailyPreflight, jstDay, proofDailyPreflight } from '../lib/sale-daily-preflight.js';
@@ -190,6 +191,7 @@ export default async function handler(req, res) {
     };
 
     if (!dryRun) await writeSnapshot(snapshot, metadata, existing);
+    const priceCache=await shadowDailyPriceCache(snapshot,metadata,startedAt);
 
     return res.status(200).json({
       ok: true,
@@ -197,6 +199,7 @@ export default async function handler(req, res) {
       source: 'sales-catalog + steam-appdetails',
       updatedAt: checkedAt,
       metadata,
+      priceCache,
       sample: saleItems.slice(0, 12),
     });
   } catch (error) {

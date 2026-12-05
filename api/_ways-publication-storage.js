@@ -62,3 +62,9 @@ export function createWaysRuntimeProbeStorage({revision,transport='default'}){
  if(!/^a41-[0-9a-f-]{36}$/.test(revision))throw Error('ways_runtime_probe_scope');
  return createStorage('__infra-proof/a41/'+revision+'.json',process.env,true,transport);
 }
+
+// Separate daily price-only cache. No WAYS or SALE catalog current-key mutation.
+export function createDailyPriceCacheStorage(){
+ if(process.env.VERCEL_ENV!=='production')throw Error('price_cache_production_only');
+ return createStorage('publication/sale-prices/v1/current.json',process.env,false,'path');
+}
