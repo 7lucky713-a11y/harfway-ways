@@ -190,7 +190,7 @@ export default async function handler(req, res) {
       steamResults:priceResult instanceof Map?priceResult.size:null,
     };
 
-    if (!dryRun) await writeSnapshot(snapshot, metadata, existing);
+    if (!dryRun) Object.assign(metadata,await writeSnapshot(snapshot, metadata, existing));
     const priceCache=await shadowDailyPriceCache(snapshot,metadata,startedAt);
 
     return res.status(200).json({

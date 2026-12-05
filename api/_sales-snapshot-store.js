@@ -1,3 +1,4 @@
+import {publicationSequence,nextPublicationSequence} from '../lib/sale-publication-order.mjs';
 import { neon } from '@neondatabase/serverless';
 
 export const SALES_SNAPSHOT_ID = 'runtime-sale-watch-live-v1';
@@ -109,11 +110,13 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
     ...(snapshot.daily ? {daily:snapshot.daily} : {}),
   });
 
+  const sequence=nextPublicationSequence(previous);
   const meta = {
     version: SALES_SNAPSHOT_VERSION,
     country: 'JP',
     currency: 'JPY',
     ...metadata,
+    publicationSequence:sequence,
     generatedAt: snapshot.generatedAt || now,
   };
 
@@ -154,9 +157,11 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
       AND body_text = ${previous[READ_BODY]}
       AND metadata->>'dailyAttemptDay' = ${metadata.dailyAttemptDay || ''}
       AND metadata->>'dailyAttemptStartedAt' = ${metadata.dailyAttemptStartedAt || ''}
+      AND COALESCE(metadata->'publicationSequence','0'::jsonb)=${JSON.stringify(publicationSequence(previous.metadata?.publicationSequence))}::jsonb
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');
+  return {publicationSequence:sequence};
 }
 
 export function snapshotSaleItems(snapshot, maxAgeHours = SALES_PUBLIC_MAX_AGE_HOURS) {
