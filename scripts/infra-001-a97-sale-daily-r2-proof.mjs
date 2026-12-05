@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {previewInput} from '../lib/sale-daily-view.js';
+import {makeDailyPublication,readDailyPublication,publishDailyView} from '../lib/sale-daily-publication.mjs';
+const now=Date.now(),d=previewInput(now),m={dailyStatus:'updated',catalogMode:'complete',scrapsBackendOk:true,failedChecks:0};
+let hit=null,n=0;const s={readVersionOrMissing:async()=>hit,readVersion:async()=>hit,putConditional:async(raw,expected)=>{assert.equal(expected,hit?.etag??null);hit={raw,etag:'e'+(++n)};return hit.etag}};
+assert.equal((await publishDailyView(s,d,m,now)).status,'saved');assert.equal((await publishDailyView(s,d,m,now)).status,'unchanged');
+const v=readDailyPublication(hit.raw,now);assert.equal(v.rows.length,3);assert.equal(v.prices['266210'].finalYen,100);assert.equal(v.products['1249480'].price,300);
+assert.throws(()=>readDailyPublication(hit.raw,now+27*3600000),/daily_view_invalid/);
+assert.throws(()=>makeDailyPublication(d,{...m,scrapsBackendOk:false},now),/incomplete/);
+await publishDailyView(s,previewInput(now+1000),m,now+1000);await assert.rejects(()=>publishDailyView(s,d,m,now+1000),/newer_exists/);
+console.log('A97 daily R2 PASS complete view, readback, idempotence, expiration, incomplete refusal, monotonic update');

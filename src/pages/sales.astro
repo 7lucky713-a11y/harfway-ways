@@ -1,7 +1,7 @@
 ---
 export const prerender = true;
 const isPreview=process.env.VERCEL_ENV!=='production';
-const useDaily=isPreview||process.env.SALE_DAILY_PAGE_ENABLED==='1';
+const useDaily=isPreview||process.env.SALE_DAILY_PAGE_ENABLED==='1'||process.env.SALE_DAILY_R2_ENABLED==='1';
 ---
 <!doctype html>
 <html lang="ja" data-sale-daily={useDaily?"1":"0"} data-sale-preview={isPreview?"1":"0"}>
