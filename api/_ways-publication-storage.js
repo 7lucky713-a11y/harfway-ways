@@ -70,3 +70,10 @@ export function createDailyPriceCacheStorage(){
 }
 
 export function createDailyPriceCacheReader(){const s=createDailyPriceCacheStorage();return {readVersion:()=>s.readVersion(),close:()=>s.close()}}
+
+// A96 one-time create-only seed. No existing object may be overwritten.
+export function createPriceSeedStorage(env=process.env){
+ if(env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!=='preview/infra-001-a96-price-seed-20261205')throw Error('price_seed_scope');
+ const s=createStorage('publication/sale-prices/v1/current.json',env,false,'path');
+ return {readVersion:()=>s.readVersion(),readVersionOrMissing:()=>s.readVersionOrMissing(),putConditional:(raw,expected)=>{if(expected!==null)throw Error('price_seed_create_only');return s.putConditional(raw,null)},close:()=>s.close()};
+}
