@@ -68,3 +68,9 @@ export function createSaleManualStorage(){
  if(process.env.VERCEL_ENV!=='production'||process.env.SALE_PUBLICATION_WRITES_ENABLED!=='1')throw Error('sale_publication_storage_disabled');
  return createStorage('publication/sale-watch/v1/current.json',process.env,false,'path');
 }
+
+export function createSaleReaderStorage(){
+ if(process.env.VERCEL_ENV!=='production'||process.env.SALE_PUBLICATION_READS_ENABLED!=='1')throw Error('sale_publication_reader_disabled');
+ const storage=createStorage('publication/sale-watch/v1/current.json',process.env,false,'path');
+ return {readVersion:()=>storage.readVersion(),close:()=>storage.close()};
+}

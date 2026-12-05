@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {previewInput} from '../lib/sale-daily-view.js';
+import {parseSalePublication,readSalePublication,projectSaleStrip} from '../lib/sale-publication-reader.mjs';
+const now=Date.now(),at=new Date(now-1000).toISOString(),rev='12345678-abcd-1234-abcd-123456789abc',daily=previewInput(now);
+const strip=projectSaleStrip({generatedAt:at,states:{'1':{appid:'1',title:'Sale',onSale:true,checkedAt:at,discount:50,private:'omit'},'2':{appid:'2',onSale:false,checkedAt:at},'3':{appid:'3',onSale:true,checkedAt:new Date(now-27*3600000).toISOString()}}},now);
+assert.equal(strip.items.length,1);assert.equal(strip.items[0].private,undefined);
+const envelope={schema:'sale-publication-v1',revision:rev,status:'ready',daily,strip};
+let calls=0;const parsed=await readSalePublication(async()=>{calls++;return {raw:JSON.stringify(envelope),etag:'e'}},now);
+assert.equal(calls,1);assert.equal(parsed.daily.rows.length,3);assert.equal(parsed.strip.items.length,1);
+for(const value of [{...envelope,status:'closed'},{...envelope,revision:'bad'},{...envelope,strip:null},{...envelope,strip:{...strip,items:[strip.items[0],strip.items[0]]}},{...envelope,daily:{...daily,generatedAt:'invalid'}}])assert.throws(()=>parseSalePublication(JSON.stringify(value),now));
+await assert.rejects(()=>readSalePublication(async()=>({raw:JSON.stringify(envelope)}),now),/unconfirmed/);
+assert.throws(()=>parseSalePublication(JSON.stringify(envelope),now+27*3600000));
+console.log('A87 sale publication reader: valid, closed, malformed, expired, one read');

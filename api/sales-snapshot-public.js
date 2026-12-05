@@ -1,3 +1,4 @@
+import {saleR2ReadEnabled,loadSalePublication} from './_sale-publication-reader.js';
 import {
   readPublicSaleSnapshot,
   snapshotSaleItems,
@@ -60,6 +61,11 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
 
   try {
+    if(saleR2ReadEnabled()){
+      res.setHeader('Cache-Control','no-store');
+      const {strip}=await loadSalePublication();
+      return res.status(200).json({ok:true,source:'sale-watch-snapshot',updatedAt:strip.generatedAt,maxAgeHours:SALES_PUBLIC_MAX_AGE_HOURS,count:strip.items.length,items:strip.items});
+    }
     const snapshot = await readPublicSaleSnapshot();
     const items = snapshot ? snapshotSaleItems(snapshot) : [];
 
