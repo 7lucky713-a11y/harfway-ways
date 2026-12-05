@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {saveArchiveArticleAtomic,deleteArchiveArticleAtomic} from '../lib/archive-article-transaction.mjs';
 import {runArticleMutation,manualArticlePublicationEnabled} from '../api/_sale-article-mutation.js';
+// This proof exercises the disabled path even in an enabled production build.
+delete process.env.SALE_MANUAL_ARTICLE_ENABLED;
 let transactions=0,queries=[],failure=false;
 const sql=(s,...p)=>({sql:s.join('?'),params:p});
 sql.transaction=async q=>{transactions++;queries=q;if(failure)throw Error('atomic_failure');return q.map((x,i)=>i===q.length-1?[{id:'content:test',title:'test'}]:[])};
