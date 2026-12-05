@@ -74,3 +74,9 @@ export function createSaleReaderStorage(){
  const storage=createStorage('publication/sale-watch/v1/current.json',process.env,false,'path');
  return {readVersion:()=>storage.readVersion(),close:()=>storage.close()};
 }
+
+// One synthetic object per isolated preview build; never access a current publication key.
+export function createSaleTransportProofStorage(revision,env=process.env){
+ if(env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!=='preview/infra-001-a88-r2-transport-proof-20261205'||!/^a88-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(revision||''))throw Error('sale_transport_proof_scope');
+ return createStorage('__infra-proof/a88/'+revision+'.json',env,true,'path');
+}
