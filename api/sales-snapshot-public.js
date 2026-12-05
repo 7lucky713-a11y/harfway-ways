@@ -1,3 +1,5 @@
+import {createDailySaleStripStorage} from './_ways-publication-storage.js';
+import {readStripPublication} from '../lib/sale-strip-publication.mjs';
 import {
   readPublicSaleSnapshot,
   snapshotSaleItems,
@@ -59,6 +61,10 @@ export default async function handler(req, res) {
   }
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
 
+  if(process.env.VERCEL_ENV==='production'&&process.env.SALE_STRIP_R2_ENABLED==='1'){
+    res.setHeader('Cache-Control','no-store');let storage;
+    try{storage=createDailySaleStripStorage();const hit=await storage.readVersion();if(!hit?.etag)throw Error('strip_publication_unconfirmed');const snapshot=readStripPublication(hit.raw);const items=snapshotSaleItems(snapshot);if(!items.length)return res.status(503).json({ok:false,ready:false,error:'sale_snapshot_not_ready',items:[]});res.setHeader('Cache-Control','public, max-age=0, s-maxage=60');return res.status(200).json({ok:true,source:'sale-watch-snapshot',storage:'r2',updatedAt:snapshot.generatedAt,maxAgeHours:SALES_PUBLIC_MAX_AGE_HOURS,count:items.length,items})}catch{return res.status(503).json({ok:false,error:'sale_snapshot_unavailable',items:[]})}finally{storage?.close()}
+  }
   try {
     const snapshot = await readPublicSaleSnapshot();
     const items = snapshot ? snapshotSaleItems(snapshot) : [];

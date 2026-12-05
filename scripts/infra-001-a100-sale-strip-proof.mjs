@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {makeStripPublication,readStripPublication,publishStripView} from '../lib/sale-strip-publication.mjs';
+const now=Date.now(),at=new Date(now).toISOString(),m={dailyStatus:'updated',catalogMode:'complete',scrapsBackendOk:true,failedChecks:0},item={appid:'123',title:'A',image:'',initial:'¥500',final:'¥100',discount:80,store:'https://store.steampowered.com/app/123/',onSale:true,checkedAt:at};
+const snap={generatedAt:at,states:{123:item,456:{...item,appid:'456',onSale:false}}};
+let hit=null,n=0;const s={readVersionOrMissing:async()=>hit,readVersion:async()=>hit,putConditional:async(raw,expected)=>{assert.equal(expected,hit?.etag??null);hit={raw,etag:'e'+(++n)};return hit.etag}};
+assert.deepEqual(makeStripPublication(snap,m,now).items,[item]);assert.equal((await publishStripView(s,snap,m,now)).status,'saved');assert.equal((await publishStripView(s,snap,m,now)).status,'unchanged');assert.deepEqual(readStripPublication(hit.raw,now).states,[item]);
+assert.throws(()=>readStripPublication(hit.raw,now+27*3600000),/invalid/);
+assert.throws(()=>makeStripPublication(snap,{...m,failedChecks:1},now),/incomplete/);
+await publishStripView(s,{...snap,generatedAt:new Date(now+1000).toISOString()},m,now+1000);await assert.rejects(()=>publishStripView(s,snap,m,now+1000),/newer/);
+console.log('A100 legacy strip PASS exact fields, readback, idempotence, expiry, completeness, monotonic update');

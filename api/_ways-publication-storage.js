@@ -72,3 +72,5 @@ export function createDailyPriceCacheStorage(){
 export function createDailyPriceCacheReader(){const s=createDailyPriceCacheStorage();return {readVersion:()=>s.readVersion(),close:()=>s.close()}}
 
 export function createDailySaleViewStorage(){if(process.env.VERCEL_ENV!=='production')throw Error('daily_sale_view_production_only');return createStorage('publication/sale-daily-view/v1/current.json',process.env,false,'path')}
+
+export function createDailySaleStripStorage(){if(process.env.VERCEL_ENV!=='production')throw Error('daily_sale_strip_production_only');return createStorage('publication/sale-strip/v1/current.json',process.env,false,'path')}
