@@ -5,6 +5,7 @@ import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './a
 
 function cleanString(value,max=4000){return String(value||'').trim().slice(0,max)}
 
+export const config={maxDuration:240};
 export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
   archiveCors(res);
@@ -25,9 +26,9 @@ export default async function handler(req,res){
     if(!/(^|\.)harf-way\.com$/i.test(parsed.hostname))return res.status(400).json({ok:false,error:'harf_way_url_only'});
 
     const sql=neon(config.url);
-    const {mutation:row}=await runArticleMutation(sql,config.production,options=>deleteArchiveArticleAtomic(sql,url,options));
+    const {mutation:row,publication:salePublication}=await runArticleMutation(sql,config.production,options=>deleteArchiveArticleAtomic(sql,url,options),{url});
     if(!row)return res.status(404).json({ok:false,error:'archive_not_found'});
-    return res.status(200).json({ok:true,writeMode:config.mode,authRequired:auth.authRequired,deleted:{id:row.id,title:row.title,url:row.url,links:row.links||0,assets:row.assets||0}});
+    return res.status(200).json({ok:true,writeMode:config.mode,authRequired:auth.authRequired,salePublication,deleted:{id:row.id,title:row.title,url:row.url,links:row.links||0,assets:row.assets||0}});
   }catch(error){if(error?.sourceResult)return res.status(503).json({ok:false,error:'sale_publication_unconfirmed',sourceResult:error.sourceResult});
     console.error('[archive-delete]',error);
     return res.status(500).json({ok:false,error:'archive_delete_failed'});

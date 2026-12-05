@@ -63,7 +63,8 @@ export async function readSnapshot(sql=getSql()) {
   try { snapshot = typeof row.body_text === 'string' ? JSON.parse(row.body_text) : row.body_text; }
   catch { throw Error('sale_snapshot_corrupt'); }
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || snapshot.version !== SALES_SNAPSHOT_VERSION || !snapshot.states || typeof snapshot.states !== 'object' || Array.isArray(snapshot.states)) throw Error('sale_snapshot_corrupt');
-  const metadata = safeJson(row.metadata, {});
+  const metadata = typeof row.metadata==='string'?JSON.parse(row.metadata):row.metadata;
+  if(!metadata||typeof metadata!=='object'||Array.isArray(metadata))throw Error('sale_snapshot_metadata_invalid');
   const result = {
     ...emptySnapshot(),
     ...snapshot,
@@ -75,6 +76,8 @@ export async function readSnapshot(sql=getSql()) {
   Object.defineProperty(result, READ_BODY, {value:row.body_text});
   return result;
 }
+
+export function snapshotEvidence(snapshot){if(!snapshot||typeof snapshot[READ_BODY]!=='string')throw Error('sale_snapshot_evidence_required');return {snapshot,body:snapshot[READ_BODY]};}
 
 // Reserve one attempt per JST day before any upstream work. The price body and
 // updated_at remain unchanged; reservation is retained on failure. No retry.
@@ -92,8 +95,15 @@ export async function claimDailyAttempt(previous, day, startedAt) {
       AND COALESCE(metadata->>'dailyAttemptDay', '') < ${day}
       AND COALESCE(metadata->'saleSourceDirty','false'::jsonb) IN ('false'::jsonb,'true'::jsonb)
       AND (COALESCE(metadata->'saleSourceDirty','false'::jsonb)='false'::jsonb
+        OR metadata->>'manualSaleFinishedRevision'=metadata->>'saleSourceRevision'
         OR (metadata->>'manualSaleStartedAt' IS NOT NULL
             AND (metadata->>'manualSaleStartedAt')::timestamptz < now()-interval '330 seconds'))
+      AND COALESCE(metadata->'publicationSequence','0'::jsonb)=${JSON.stringify(publicationSequence(previous.metadata?.publicationSequence))}::jsonb
+      AND (metadata->'saleSourceRevision') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'saleSourceRevision')
+      AND (metadata->'saleSourceDirty') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'saleSourceDirty')
+      AND (metadata->'manualSaleStartedAt') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'manualSaleStartedAt')
+      AND (metadata->'manualSaleFinishedRevision') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'manualSaleFinishedRevision')
+      AND (metadata->'manualInheritedDirty') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'manualInheritedDirty')
     RETURNING id
   `;
   return rows.length === 1;
@@ -118,14 +128,15 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
   const complete=metadata.dailyStatus==='updated'&&metadata.catalogMode==='complete'&&metadata.scrapsBackendOk===true&&metadata.failedChecks===0;
   // A failed/degraded daily cycle must never erase an unresolved manual fence.
   const sourceFields={};
-  for(const key of ['saleSourceRevision','saleSourceDirty','manualSaleStartedAt'])if(Object.hasOwn(prior,key))sourceFields[key]=prior[key];
-  if(complete&&sourceFields.saleSourceDirty===true){sourceFields.saleSourceDirty=false;delete sourceFields.manualSaleStartedAt;}
+  for(const key of ["saleSourceRevision","saleSourceDirty","manualSaleStartedAt","manualSaleFinishedRevision","manualInheritedDirty"])if(Object.hasOwn(prior,key))sourceFields[key]=prior[key];
+  if(complete&&sourceFields.saleSourceDirty===true){sourceFields.saleSourceDirty=false;delete sourceFields.manualSaleStartedAt;delete sourceFields.manualSaleFinishedRevision;delete sourceFields.manualInheritedDirty;}
   const meta = {
     version: SALES_SNAPSHOT_VERSION,
     country: 'JP',
     currency: 'JPY',
     ...metadata,
     publicationSequence:sequence,
+    publicationKind:'daily',
     ...sourceFields,
     dailyFinishedAttemptStartedAt:metadata.dailyAttemptStartedAt||null,
     generatedAt: snapshot.generatedAt || now,
@@ -172,6 +183,8 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
       AND (metadata->'saleSourceRevision') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'saleSourceRevision')
       AND (metadata->'saleSourceDirty') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'saleSourceDirty')
       AND (metadata->'manualSaleStartedAt') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'manualSaleStartedAt')
+      AND (metadata->'manualSaleFinishedRevision') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'manualSaleFinishedRevision')
+      AND (metadata->'manualInheritedDirty') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'manualInheritedDirty')
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');

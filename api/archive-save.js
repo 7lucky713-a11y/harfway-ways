@@ -9,6 +9,7 @@ function cleanString(value,max=150000){return String(value||'').trim().slice(0,m
 function parseDate(value){const raw=cleanString(value,200);if(!raw)return null;const date=new Date(raw);return Number.isNaN(date.getTime())?null:date.toISOString()}
 function cleanCandidate(x){return {name:cleanString(x?.name,500),url:cleanString(x?.url,4000),source:cleanString(x?.source,200),confidence:Math.max(0,Math.min(100,Number(x?.confidence)||0))}}
 
+export const config={maxDuration:240};
 export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
   archiveCors(res);
@@ -37,7 +38,7 @@ export default async function handler(req,res){
     const sql=neon(config.url);
     const normalizedLinks=links.map(link=>({gameId:cleanString(link?.gameId,500),excerpt:cleanString(link?.excerpt,8000),score:Math.max(0,Math.min(100,Number(link?.score)||0)),source:link?.source||''})).filter(link=>link.gameId);
     const normalizedAssets=assets.map((value,i)=>{const asset=value||{},sourceUrl=cleanString(asset.url||asset.sourceUrl,4000);return {id:makeId('asset',`${url}|${sourceUrl}`),url:sourceUrl,alt:cleanString(asset.alt,2000),sortOrder:i,featured:Boolean(asset.featured)}}).filter(asset=>asset.url);
-    const {mutation:content}=await runArticleMutation(sql,config.production,options=>saveArchiveArticleAtomic(sql,{contentId,title,url,status,publishedAt,bodyText,excerpt,featuredImageUrl,metadata},normalizedLinks,normalizedAssets,options));
-    return res.status(200).json({ok:true,writeMode:config.mode,authRequired:auth.authRequired,content});
+    const {mutation:content,publication:salePublication}=await runArticleMutation(sql,config.production,options=>saveArchiveArticleAtomic(sql,{contentId,title,url,status,publishedAt,bodyText,excerpt,featuredImageUrl,metadata},normalizedLinks,normalizedAssets,options),{url});
+    return res.status(200).json({ok:true,writeMode:config.mode,authRequired:auth.authRequired,content,salePublication});
   }catch(error){if(error?.sourceResult)return res.status(503).json({ok:false,error:'sale_publication_unconfirmed',sourceResult:error.sourceResult});console.error('[archive-save]',error);return res.status(500).json({ok:false,error:'archive_save_failed'});}
 }
