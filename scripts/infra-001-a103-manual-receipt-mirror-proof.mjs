@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {mirrorCommittedDelta} from '../lib/sale-manual-mirror.mjs';
+import {commitManualReconciliation} from '../lib/sale-manual-commit.mjs';
+const now=Date.now(),revision='12345678-1234-1234-1234-123456789abc',at=new Date(now).toISOString(),daily={generatedAt:at,rows:[],prices:{},products:{}},old={version:1,generatedAt:at,daily,states:{}},meta={saleSourceRevision:revision,saleSourceDirty:true,publicationSequence:4};
+let writes=0;const sql=async(s,...p)=>{writes++;assert.match(s.join('?'),/metadata=/);assert.equal(JSON.parse(p[1]).publicationSequence,5);return [{id:'snapshot'}]};
+const receipt=await commitManualReconciliation(sql,{previousBody:JSON.stringify(old),previousMetadata:meta,owner:{revision,etag:'etag'},result:{status:'candidate_only',revision,daily,states:{}},ownersVerified:true});
+assert.equal(writes,1);assert.equal(receipt.snapshot.generatedAt,at);assert.equal(receipt.metadata.publicationSequence,5);
+let mirrors=0;const mirror=async(s,m)=>{mirrors++;assert.equal(s.daily.generatedAt,at);assert.equal(m.publicationSequence,5);return {price:{status:'saved'},dailyView:{status:'saved'},strip:{status:'unchanged'}}};
+assert.equal((await mirrorCommittedDelta(receipt,mirror,{verified:true,startedAt:now,clock:()=>now})).sequence,5);
+await assert.rejects(()=>mirrorCommittedDelta(receipt,mirror,{verified:false,startedAt:now}),/receipt_required/);
+await assert.rejects(()=>mirrorCommittedDelta({...receipt,committed:false},mirror,{verified:true,startedAt:now}),/receipt_required/);
+await assert.rejects(()=>mirrorCommittedDelta(receipt,async()=>({price:{status:'saved'}}),{verified:true,startedAt:now}),e=>e.sourceResult==='committed');
+await assert.rejects(()=>mirrorCommittedDelta(receipt,mirror,{verified:true,startedAt:now,clock:()=>now+210001}),/budget/);
+assert.equal(mirrors,1);console.log('A103 manual receipt mirror PASS commit sequence, unchanged timestamps, three mirrors, gate, partial failure, budget');
