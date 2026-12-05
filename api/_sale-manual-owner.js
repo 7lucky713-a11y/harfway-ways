@@ -54,13 +54,13 @@ export async function runManagerSaleOwner(phase,waysOwner,legacy){
  const {getSql}=await import('./_sales-snapshot-store.js');
  const {readWaysPublicationSources}=await import('./_ways-publication-source.js');
  const {ownerSql}=await import('./_ways-db-owner.js');
- const {applyManagerWaysAdditions}=await import('./ways-core-sync.js');
+ const {applyManagerWaysChanges}=await import('./ways-core-sync.js');
  const sql=getSql(),storage=createSaleManualStorage();
  const verified=ALL_SOURCE_OWNERS_VERIFIED;
  try{return await runManagerSalePhase({phase,waysOwner,verified,verify:()=>verifyLocalWaysDb(sql),read:async()=>snapshotEvidence(await readSnapshot(sql)),
  acquireSale:revision=>acquireSaleOwner({storage,revision,ownersVerified:verified}),assertSale:owner=>assertSaleOwner(storage,owner),reserve:(e,o)=>reserveManagerSale(sql,e,o),claim:(e,o)=>claimManagerSale(sql,e,o),prepareWays:o=>legacy('prepare',o),
  checkWaysReceipt:async o=>{const s=await readWaysPublicationSources(sql);if(s.editorOwner?.revision!==o.revision||s.editorOwner?.etag!==o.etag)throw Error('manager_editor_receipt_missing')},
- applyWays:async o=>{const s=await readWaysPublicationSources(sql);if(s.editorOwner?.revision!==o.revision||s.editorOwner?.etag!==o.etag)throw Error('manager_editor_receipt_missing');return applyManagerWaysAdditions(ownerSql(sql,o),s.editorGames)},finalizeWays:o=>legacy('commit',o),
+ applyWays:async o=>{const s=await readWaysPublicationSources(sql);if(s.editorOwner?.revision!==o.revision||s.editorOwner?.etag!==o.etag)throw Error('manager_editor_receipt_missing');return applyManagerWaysChanges(ownerSql(sql,o),s.editorGames)},finalizeWays:o=>legacy('commit',o),
  reconcile:async(s,r)=>reconcileManualCatalog(s,await loadCatalog(),r,{lookup:resolveDailyArticle,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+90000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+60000)}),
  commit:(e,o,result)=>commitManualReconciliation(sql,{previousBody:e.body,previousMetadata:e.snapshot.metadata,owner:o,result,ownersVerified:verified}),
  finalizeSale:(owner,receipt)=>finalizeSaleOwner({storage,owner,receipt,ownersVerified:verified,readCommitted:()=>readSnapshot(sql),project:(daily,now)=>{const v=dailyView(daily,now);return {generatedAt:v.updatedAt,rows:v.rows,prices:v.prices,products:v.products}}})

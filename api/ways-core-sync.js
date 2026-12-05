@@ -377,11 +377,14 @@ export default async function handler(req, res, internal=null) {
   }
 }
 
-// Called only while both publication owners are held; same addition-only sync logic.
-export async function applyManagerWaysAdditions(scopedSql,editorGames){
+// Called only while both publication owners are held; reconcile safe existing links and additions.
+export async function applyManagerWaysChanges(scopedSql,editorGames){
  if(!Array.isArray(editorGames)||editorGames.length>2000)throw Error('manager_editor_incomplete');
  const ways=editorGames.map(normalizeWay).filter(g=>g.status==='published'&&g.videoUrl&&g.steamAppId);
  const core=await productionCoreGames(scopedSql);if(core.length>=2000)throw Error('manager_core_incomplete');
+ const existing=planExistingWaysLinks(editorGames,core);
+ if(existing.review.length)throw Error('manager_existing_links_review_required');
  const plan=planActions(ways,core);if(plan.summary.conflict)throw Error('manager_core_conflict');
+ await applyExistingWaysLinks(scopedSql,existing);
  const applied=await applyProduction(scopedSql,ways,plan);if(applied.errors.length)throw Error('manager_core_partial_mutation');return applied;
 }

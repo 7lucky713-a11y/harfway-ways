@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {planExistingWaysLinks,applyExistingWaysLinks} from '../lib/ways-existing-links.mjs';
+const store='https://store.steampowered.com/app/123/',editor={id:'w',status:'published',video:'https://example.invalid/v',title:'A',storeUrl:store},old={source:'ways-auto-sync',title:'A',video_url:editor.video,store_url:store,extra:'keep'};
+const game={id:'g',refs:[{service:'ways',externalId:'w',metadata:old},{service:'steam',externalId:'123',metadata:{}}]};
+let plan=planExistingWaysLinks([editor],[game]);assert.deepEqual(plan,{actions:[],review:[]});
+plan=planExistingWaysLinks([{...editor,title:'B'}],[game]);assert.equal(plan.actions[0].kind,'metadata');assert.equal(plan.actions[0].next.extra,'keep');
+let queries=[];const sql=async(s,...p)=>{queries.push({q:s.join('?'),p});return [{external_id:'w'}]};
+assert.equal((await applyExistingWaysLinks(sql,plan)).changed,1);assert.match(queries[0].q,/UPDATE core.game_refs/);assert.match(queries[0].q,/metadata=\?::jsonb/);
+plan=planExistingWaysLinks([{...editor,status:'draft'}],[game]);assert.equal(plan.actions[0].kind,'unlink');queries=[];await applyExistingWaysLinks(sql,plan);assert.match(queries[0].q,/DELETE FROM core.game_refs WHERE service='ways'/);
+plan=planExistingWaysLinks([{...editor,storeUrl:'https://store.steampowered.com/app/456/'}],[game]);assert.equal(plan.review[0].kind,'auto_store_identity_change');await assert.rejects(()=>applyExistingWaysLinks(sql,plan),/review_required/);
+const manual={...game,refs:[{service:'ways',externalId:'w',metadata:{...old,source:'db-master'}}]};plan=planExistingWaysLinks([], [manual]);assert.equal(plan.review[0].kind,'manual_withdrawal');
+plan=planExistingWaysLinks([], [game]);await assert.rejects(()=>applyExistingWaysLinks(async()=>[],plan),/conflict/);
+assert.throws(()=>planExistingWaysLinks([editor,editor],[game]),/editor_invalid/);
+console.log('A92 existing WAYS links PASS: unchanged, safe metadata, withdrawal, identity review, manual preservation, CAS conflict, duplicate');
