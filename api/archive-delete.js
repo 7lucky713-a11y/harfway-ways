@@ -1,3 +1,5 @@
+import {runArticleMutation} from './_sale-article-mutation.js';
+import {deleteArchiveArticleAtomic} from '../lib/archive-article-transaction.mjs';
 import { neon } from '@neondatabase/serverless';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
@@ -23,17 +25,10 @@ export default async function handler(req,res){
     if(!/(^|\.)harf-way\.com$/i.test(parsed.hostname))return res.status(400).json({ok:false,error:'harf_way_url_only'});
 
     const sql=neon(config.url);
-    const found=await sql`SELECT id,title,url FROM core.contents WHERE url=${url} LIMIT 1`;
-    if(!found.length)return res.status(404).json({ok:false,error:'archive_not_found'});
-    const row=found[0];
-    const counts=await sql`
-      SELECT
-        (SELECT count(*)::int FROM core.content_game_links WHERE content_id=${row.id}) AS links,
-        (SELECT count(*)::int FROM core.content_assets WHERE content_id=${row.id}) AS assets
-    `;
-    await sql`DELETE FROM core.contents WHERE id=${row.id}`;
-    return res.status(200).json({ok:true,writeMode:config.mode,authRequired:auth.authRequired,deleted:{id:row.id,title:row.title,url:row.url,links:counts[0]?.links||0,assets:counts[0]?.assets||0}});
-  }catch(error){
+    const {mutation:row}=await runArticleMutation(sql,config.production,options=>deleteArchiveArticleAtomic(sql,url,options));
+    if(!row)return res.status(404).json({ok:false,error:'archive_not_found'});
+    return res.status(200).json({ok:true,writeMode:config.mode,authRequired:auth.authRequired,deleted:{id:row.id,title:row.title,url:row.url,links:row.links||0,assets:row.assets||0}});
+  }catch(error){if(error?.sourceResult)return res.status(503).json({ok:false,error:'sale_publication_unconfirmed',sourceResult:error.sourceResult});
     console.error('[archive-delete]',error);
     return res.status(500).json({ok:false,error:'archive_delete_failed'});
   }
