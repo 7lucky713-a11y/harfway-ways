@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {verifySaleSourceParity} from '../lib/sale-source-parity.mjs';
+import {dailyView} from '../lib/sale-daily-view.js';
+const now=Date.now(),at=new Date(now).toISOString(),row={id:'g1',title:'Example',appid:'1',sources:['ways'],steamUrl:'https://store.steampowered.com/app/1/'},article={id:'g2',title:'Article',appid:'',sources:['article'],articleUrl:'https://harf-way.com/example/',salvagedArticle:{status:'published'}};
+const cat={ok:true,summary:{catalogComplete:true,scrapsBackendOk:true},rows:[row,article]};
+const daily=dailyView({generatedAt:at,rows:[row,{...article,appid:'2'}],prices:{},products:{}},now);
+const snapshot={daily:{generatedAt:at,rows:daily.rows,prices:{},products:{}},states:{'1':{appid:'1'}}};
+let calls=0;const opts={clock:()=>now,lookup:async()=>{calls++;return {ok:true,appid:'2'}}};
+assert.equal((await verifySaleSourceParity(snapshot,cat,opts)).ok,true);assert.equal(calls,1);
+assert.equal((await verifySaleSourceParity({...snapshot,daily:{...snapshot.daily,rows:[...daily.rows].reverse()}},cat,opts)).ok,true);
+for(const c of [{...cat,rows:[{...row,title:'Changed'},article]},{...cat,rows:[row]},{...cat,rows:[row,article,{...row,id:'g3',appid:'3'}]}])await assert.rejects(()=>verifySaleSourceParity(snapshot,c,opts),/source_parity_mismatch/);
+await assert.rejects(()=>verifySaleSourceParity(snapshot,{...cat,summary:{catalogComplete:false}},opts),/source_parity_catalog_incomplete/);
+await assert.rejects(()=>verifySaleSourceParity(snapshot,cat,{...opts,lookup:async()=>({ok:false})}),/article_lookup_incomplete/);
+await assert.rejects(()=>verifySaleSourceParity({...snapshot,states:{'1':{},'2':{}}},cat,opts),/source_parity_mismatch/);
+await assert.rejects(()=>verifySaleSourceParity(snapshot,{...cat,rows:[row,row,article]},opts),/source_parity_duplicate_id/);
+console.log('A90 source parity PASS: exact, order-independent, edits/add/remove, incomplete source, failed article, legacy scope, duplicate');
