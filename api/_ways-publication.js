@@ -36,7 +36,7 @@ export async function updatePublishedWays(mutate){
  try{return await runWaysCatalogUpdate({storage,readSources:readWaysPublicationSources,mutate:async owner=>{await openDbOwner(owner);const result=await mutate(owner);await sealDbOwner(owner);return result}})}finally{storage.close()}
 }
 
-export async function managerWaysOwner(phase,owner){
+async function managerWaysOwnerLegacy(phase,owner){
  if(!waysWriterRequested())throw Error('ways_publication_disabled');
  if(!await waysWriterActive())throw Error('ways_writer_not_active');
  const storage=createWaysPublicationStorage();
@@ -52,3 +52,5 @@ export async function managerWaysCheck(){
  const guard=await readMaintenanceGuard(guardSql());
  return {identity:true,frozen:guard.frozen,enforced:guard.enforced,ownerEmpty:guard.ownerRevision===null&&guard.ownerETag===null,writerConfigured:waysWriterRequested()};
 }
+
+export async function managerWaysOwner(phase,owner){const {runManagerSaleOwner}=await import('./_sale-manual-owner.js');return runManagerSaleOwner(phase,owner,managerWaysOwnerLegacy)}

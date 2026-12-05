@@ -376,3 +376,12 @@ export default async function handler(req, res, internal=null) {
     return res.status(status).json({ ok: false, error: text(error?.message || error, 1000) || 'ways_core_sync_failed' });
   }
 }
+
+// Called only while both publication owners are held; same addition-only sync logic.
+export async function applyManagerWaysAdditions(scopedSql,editorGames){
+ if(!Array.isArray(editorGames)||editorGames.length>2000)throw Error('manager_editor_incomplete');
+ const ways=editorGames.map(normalizeWay).filter(g=>g.status==='published'&&g.videoUrl&&g.steamAppId);
+ const core=await productionCoreGames(scopedSql);if(core.length>=2000)throw Error('manager_core_incomplete');
+ const plan=planActions(ways,core);if(plan.summary.conflict)throw Error('manager_core_conflict');
+ const applied=await applyProduction(scopedSql,ways,plan);if(applied.errors.length)throw Error('manager_core_partial_mutation');return applied;
+}
