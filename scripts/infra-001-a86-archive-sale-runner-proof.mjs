@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {makeArchiveSaleRunner} from '../lib/sale-archive-runner.mjs';
+let events=[];
+const opts={enabled:true,runSale:async(sql,work)=>{events.push('sale-close');const mutation=await work({revision:'rev'});events.push('sale-open');return {mutation}},runWays:async(sql,work)=>{events.push('ways-close');const mutation=await work('scoped');events.push('ways-open');return {mutation,publication:{status:'published'}}},fence:async(sql,rev)=>{assert.equal(sql,'scoped');assert.equal(rev,'rev');events.push('fence')}};
+const work=async sql=>{assert.equal(sql,'scoped');events.push('write');return {status:200,body:{ok:true}}};
+let result=await makeArchiveSaleRunner(opts)('sql',work);assert.equal(result.mutation.status,200);assert.deepEqual(events,['sale-close','ways-close','fence','write','ways-open','sale-open']);
+events=[];result=await makeArchiveSaleRunner({...opts,enabled:false})('sql',work);assert.deepEqual(events,['ways-close','write','ways-open']);
+events=[];await assert.rejects(()=>makeArchiveSaleRunner({...opts,fence:async()=>{throw Error('fence_failed')}})('sql',work),/fence_failed/);assert.equal(events.includes('write'),false);assert.equal(events.includes('sale-open'),false);
+events=[];await assert.rejects(()=>makeArchiveSaleRunner({...opts,runWays:async(sql,fn)=>({mutation:await fn('scoped'),publication:{status:'publication_unconfirmed'}})})('sql',work),e=>e.sourceResult==='committed');assert.equal(events.includes('sale-open'),false);
+console.log('A86 archive sale runner: 4 scenarios passed');

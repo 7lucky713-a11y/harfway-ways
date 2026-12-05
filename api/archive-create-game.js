@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { archivePublicationReply } from './_ways-local-owner.js';
+import { archiveSaleRunner } from './_sale-manual-owner.js';
 import { createHash } from 'node:crypto';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 import { normalizeGameLinks, choosePrimaryLink } from './game-link-utils.js';
@@ -123,8 +124,9 @@ export default async function handler(req,res){
     }
 
     return reply(200,{ok:true,created:true,game:rows[0],steamAppId:steam?.externalId||null,links,writeMode:config.mode});
-    });
+    },archiveSaleRunner(config.production));
   }catch(error){
+    if(error?.sourceResult)return res.status(503).json({ok:false,error:'publication_unconfirmed',sourceResult:error.sourceResult});
     console.error('[archive-create-game]',error);
     return res.status(500).json({ok:false,error:'archive_create_game_failed'});
   }

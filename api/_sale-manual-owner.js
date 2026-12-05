@@ -5,7 +5,9 @@ import {commitManualReconciliation} from '../lib/sale-manual-commit.mjs';
 import {reconcileManualCatalog} from '../lib/sale-manual-reconcile.mjs';
 import {dailyView} from '../lib/sale-daily-view.js';
 import {readSnapshot,snapshotEvidence} from './_sales-snapshot-store.js';
-import {verifyLocalWaysDb} from './_ways-local-owner.js';
+import {verifyLocalWaysDb,localWaysOwner} from './_ways-local-owner.js';
+import {makeArchiveSaleRunner} from '../lib/sale-archive-runner.mjs';
+import {sourceFenceQuery} from '../lib/archive-article-transaction.mjs';
 import {createSaleManualStorage} from './_ways-publication-storage.js';
 import salesCatalog from './sales-catalog.js';
 import {getSteamPrices} from './_steam-sale-core.js';
@@ -41,3 +43,5 @@ export async function runDailyPublication(options){
  const revision=randomUUID(),storage=createSaleManualStorage();
  try{return await publishManual({...options,revision,storage,ownersVerified:ALL_SOURCE_OWNERS_VERIFIED,readCommitted:readSnapshot,project:(daily,now)=>{const view=dailyView(daily,now);return {generatedAt:view.updatedAt,rows:view.rows,prices:view.prices,products:view.products};}})}finally{storage.close()}
 }
+
+export function archiveSaleRunner(production){return makeArchiveSaleRunner({enabled:production&&ALL_SOURCE_OWNERS_VERIFIED,runSale:(sql,work)=>runArchiveSaleMutation(sql,true,work),runWays:localWaysOwner,fence:sourceFenceQuery});}

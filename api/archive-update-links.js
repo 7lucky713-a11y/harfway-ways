@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { archivePublicationReply } from './_ways-local-owner.js';
+import { archiveSaleRunner } from './_sale-manual-owner.js';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 import { normalizeGameLinks, choosePrimaryLink } from './game-link-utils.js';
 
@@ -81,8 +82,9 @@ export default async function handler(req,res){
       ORDER BY COALESCE((metadata->>'primary')::boolean,false) DESC,service,updated_at DESC
     `;
     return reply(200,{ok:true,updated:true,writeMode:config.mode,game:updated[0],links:refs});
-    });
+    },archiveSaleRunner(config.production));
   }catch(error){
+    if(error?.sourceResult)return res.status(503).json({ok:false,error:'publication_unconfirmed',sourceResult:error.sourceResult});
     console.error('[archive-update-links]',error);
     return res.status(500).json({ok:false,error:'archive_update_links_failed'});
   }

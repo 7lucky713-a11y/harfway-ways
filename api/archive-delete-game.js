@@ -1,8 +1,6 @@
 import { neon } from '@neondatabase/serverless';
-import { archivePublicationReply, localWaysOwner } from './_ways-local-owner.js';
-import { runArchiveSaleMutation } from './_sale-manual-owner.js';
-import { runSaleThenWays } from '../lib/sale-ways-owner-order.mjs';
-import { sourceFenceQuery } from '../lib/archive-article-transaction.mjs';
+import { archivePublicationReply } from './_ways-local-owner.js';
+import { archiveSaleRunner } from './_sale-manual-owner.js';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
 const STORE_SERVICES=new Set([
@@ -87,22 +85,7 @@ export default async function handler(req,res){
       ok:true,deletedGame:false,unlinkedOnly:true,gameId,title:game.title,
       articleUrl,protectedRefs:nonStoreRefs.map(r=>r.service),writeMode:config.mode
     });
-    },async (baseSql,work)=>{
-      const result=await runSaleThenWays({
-        runSale:mutate=>runArchiveSaleMutation(baseSql,config.production,mutate),
-        runWays:async mutate=>{
-          const value=await localWaysOwner(baseSql,mutate);
-          if(!['disabled','published'].includes(value.publication.status)){
-            const error=Error('ways_publication_unconfirmed');
-            error.sourceResult=value.mutation?.body?.ok===true?'committed':'not_confirmed';throw error;
-          }
-          return value;
-        },
-        fence:(scopedSql,revision)=>sourceFenceQuery(scopedSql,revision),
-        work
-      });
-      return result.mutation;
-    });
+    },archiveSaleRunner(config.production));
   }catch(error){
     if(error?.sourceResult)return res.status(503).json({ok:false,error:'publication_unconfirmed',sourceResult:error.sourceResult});
     console.error('[archive-delete-game]',error);

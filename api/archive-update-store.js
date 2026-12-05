@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { archivePublicationReply } from './_ways-local-owner.js';
+import { archiveSaleRunner } from './_sale-manual-owner.js';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
 function clean(value,max=4000){return String(value||'').trim().slice(0,max)}
@@ -114,8 +115,9 @@ export default async function handler(req,res){
       previous:{storeUrl:previousStoreUrl,refs:previousRefs},
       cleared:!appId
     });
-    });
+    },archiveSaleRunner(config.production));
   }catch(error){
+    if(error?.sourceResult)return res.status(503).json({ok:false,error:'publication_unconfirmed',sourceResult:error.sourceResult});
     console.error('[archive-update-store]',error);
     return res.status(500).json({ok:false,error:'archive_update_store_failed'});
   }
