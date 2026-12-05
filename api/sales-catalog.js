@@ -66,7 +66,7 @@ async function fetchSalvagedArticles() {
   const sql = neon(databaseUrl);
   const rows = await sql`
     SELECT DISTINCT ON (l.game_id)
-      l.game_id, c.url, c.title, c.status, c.published_at, c.updated_at
+      l.game_id, c.url, c.title, c.status
     FROM core.content_game_links l
     JOIN core.contents c ON c.id = l.content_id
     WHERE c.content_type = 'article'
@@ -78,8 +78,7 @@ async function fetchSalvagedArticles() {
       c.updated_at DESC NULLS LAST
   `;
   return new Map(rows.map(row => [String(row.game_id || ''), {
-    url: String(row.url || ''), title: String(row.title || ''), status: String(row.status || ''),
-    publishedAt: row.published_at || null, updatedAt: row.updated_at || null
+    url: String(row.url || ''), title: String(row.title || ''), status: String(row.status || '')
   }]));
 }
 
@@ -208,7 +207,7 @@ function mergeScraps(coreRows, scrapRows) {
 
 export default async function handler(req, res, internal=null) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'index, follow');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   try {
@@ -239,6 +238,11 @@ export default async function handler(req, res, internal=null) {
       };
     });
     const rows = mergeScraps(coreRows, scraps.rows);
+    const coreComplete = refsOk && articlesOk && games.length < 500 && Boolean(getDatabaseUrl());
+    const catalogComplete = coreComplete && scraps.ok === true;
+    if (catalogComplete && internal?.dailyRefresh !== true) {
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    }
     const sourceCounts = {};
     for (const row of rows) for (const source of row.sources || []) sourceCounts[source] = (sourceCounts[source] || 0) + 1;
     const steamLinked = rows.filter(row => row.appid).length;
@@ -250,8 +254,8 @@ export default async function handler(req, res, internal=null) {
       ok: true, source: 'shared-content-core + content-refs + scraps-recovery', articlePolicy: 'archive-salvager-only', scrapPolicy: 'scraps-recovery + core refs',
       updatedAt: new Date().toISOString(),
       summary: {
-        coreComplete: refsOk&&articlesOk&&games.length<500&&Boolean(getDatabaseUrl()),
-        catalogComplete: refsOk&&articlesOk&&scraps.ok&&games.length<500&&Boolean(getDatabaseUrl()),
+        coreComplete,
+        catalogComplete,
         total: rows.length, steamLinked, articleRows: articleRows.length, articleWithoutSteam,
         scrapRows: scrapRows.length, scrapSteamLinked, scrapsBackendRaw: scraps.rawCount, scrapsBackendOk: scraps.ok, ...(internal?.dailyRefresh===true?{scrapsDiagnostic:{ok:scraps.ok,reason:scraps.error||null,durationMs:scraps.durationMs,rawCount:scraps.rawCount}}:{}), sourceCounts
       },
