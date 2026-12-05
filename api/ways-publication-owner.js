@@ -1,7 +1,7 @@
 import {timingSafeEqual} from 'node:crypto';
 import {runtimeStorageProbe} from './_ways-runtime-storage-probe.js';
 import {managerWaysOwner,managerWaysCheck} from './_ways-publication.js';
-export const config={maxDuration:60};
+export const config={maxDuration:240};
 export function ownerAuthorized(req,env=process.env){
  const expected=env.WAYS_EDITOR_ADMIN_KEY;
  const got=req.headers?.['x-showcase-admin-key'];

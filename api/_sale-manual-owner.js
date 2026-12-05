@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {managerSaleBudget} from '../lib/sale-manager-budget.mjs';
 import {runManualMutation} from '../lib/sale-mutation-coordinator.mjs';
 import {publishManual,acquireSaleOwner,assertSaleOwner,finalizeSaleOwner} from '../lib/sale-manual-publication.mjs';
 import {commitManualReconciliation} from '../lib/sale-manual-commit.mjs';
@@ -56,13 +57,13 @@ export async function runManagerSaleOwner(phase,waysOwner,legacy){
  const {ownerSql}=await import('./_ways-db-owner.js');
  const {applyManagerWaysChanges}=await import('./ways-core-sync.js');
  const sql=getSql(),storage=createSaleManualStorage();
- const verified=ALL_SOURCE_OWNERS_VERIFIED;
+ const verified=ALL_SOURCE_OWNERS_VERIFIED,budget=managerSaleBudget();
  try{return await runManagerSalePhase({phase,waysOwner,verified,verify:()=>verifyLocalWaysDb(sql),read:async()=>snapshotEvidence(await readSnapshot(sql)),
  acquireSale:revision=>acquireSaleOwner({storage,revision,ownersVerified:verified}),assertSale:owner=>assertSaleOwner(storage,owner),reserve:(e,o)=>reserveManagerSale(sql,e,o),claim:(e,o)=>claimManagerSale(sql,e,o),prepareWays:o=>legacy('prepare',o),
  checkWaysReceipt:async o=>{const s=await readWaysPublicationSources(sql);if(s.editorOwner?.revision!==o.revision||s.editorOwner?.etag!==o.etag)throw Error('manager_editor_receipt_missing')},
  applyWays:async o=>{const s=await readWaysPublicationSources(sql);if(s.editorOwner?.revision!==o.revision||s.editorOwner?.etag!==o.etag)throw Error('manager_editor_receipt_missing');return applyManagerWaysChanges(ownerSql(sql,o),s.editorGames)},finalizeWays:o=>legacy('commit',o),
- reconcile:async(s,r)=>reconcileManualCatalog(s,await loadCatalog(),r,{lookup:resolveDailyArticle,fetchSteam:ids=>getSteamPrices(ids,true,Date.now()+90000),fetchFan:ids=>getDailyFanatical(ids,Date.now()+60000)}),
- commit:(e,o,result)=>commitManualReconciliation(sql,{previousBody:e.body,previousMetadata:e.snapshot.metadata,owner:o,result,ownersVerified:verified}),
- finalizeSale:(owner,receipt)=>finalizeSaleOwner({storage,owner,receipt,ownersVerified:verified,readCommitted:()=>readSnapshot(sql),project:(daily,now)=>{const v=dailyView(daily,now);return {generatedAt:v.updatedAt,rows:v.rows,prices:v.prices,products:v.products}}})
+ reconcile:async(s,r)=>{budget.check(Date.now,60000);return reconcileManualCatalog(s,await loadCatalog(),r,{lookup:resolveDailyArticle,deadline:budget.providerDeadline,fetchSteam:ids=>{budget.providerCheck();return getSteamPrices(ids,true,budget.providerDeadline)},fetchFan:ids=>{budget.providerCheck();return getDailyFanatical(ids,budget.providerDeadline)}})},
+ commit:(e,o,result)=>{budget.check(Date.now,35000);return commitManualReconciliation(sql,{previousBody:e.body,previousMetadata:e.snapshot.metadata,owner:o,result,ownersVerified:verified})},
+ finalizeSale:(owner,receipt)=>{budget.check(Date.now,20000);return finalizeSaleOwner({storage,owner,receipt,ownersVerified:verified,readCommitted:()=>readSnapshot(sql),project:(daily,now)=>{const v=dailyView(daily,now);return {generatedAt:v.updatedAt,rows:v.rows,prices:v.prices,products:v.products}}})}
  })}finally{storage.close()}
 }
