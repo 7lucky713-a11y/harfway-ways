@@ -1,5 +1,4 @@
 import { neon } from '@neondatabase/serverless';
-import coreGamesHandler from './core/games.js';
 import { steamAppIdFromUrl } from './_steam-sale-core.js';
 
 const SCRAPS_BACKEND_URL = process.env.SCRAPS_RECOVERY_URL || 'https://harfway-scraps-recovery.vercel.app/api/scraps';
@@ -16,70 +15,42 @@ function getDatabaseUrl() {
   );
 }
 
-async function fetchCoreGames() {
-  let statusCode = 200;
-  let payload = null;
-  const req = { method: 'GET', query: { limit: '500' } };
-  const res = {
-    setHeader() {},
-    status(code) { statusCode = code; return this; },
-    json(value) { payload = value; return this; },
-    end(value) { payload = value; return this; }
-  };
-  await coreGamesHandler(req, res);
-  if (statusCode >= 400 || !payload?.ok || !Array.isArray(payload.games)) {
-    throw new Error(payload?.error || `core_${statusCode}`);
-  }
-  return payload.games;
-}
+const STORE_SERVICES = ['steam','nintendo','playstation','xbox','itch','dlsite','booth','google_play','app_store','epic','gog','gamejolt','unityroom','novelgame','freem','official','web'];
 
-async function fetchContentRefs() {
-  const databaseUrl = getDatabaseUrl();
-  if (!databaseUrl) return new Map();
-  const sql = neon(databaseUrl);
+export async function fetchCatalogCore(sql) {
   const rows = await sql`
-    SELECT game_id, service,
-      COALESCE((SELECT jsonb_object_agg(k,v)
-        FROM jsonb_each(CASE WHEN jsonb_typeof(metadata)='object' THEN metadata ELSE '{}'::jsonb END) AS e(k,v)
-        WHERE k IN ('thumbnail','thumbnailUrl','playlist_id','url','scrap','scrap_url','scrapUrl')
-      ), '{}'::jsonb) AS metadata
-    FROM core.game_refs
-    WHERE service = ANY(${CONTENT_REF_SERVICES}::text[])
-    ORDER BY game_id, service, external_id
+    WITH games AS (
+      SELECT c.id,c.title,c.description,c.store_url,c.category,c.source_of_truth,c.tags,c.updated_at,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('service',r.service,'metadata',
+          COALESCE((SELECT jsonb_object_agg(k,v) FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata)='object' THEN r.metadata ELSE '{}'::jsonb END) e(k,v)
+            WHERE k IN ('thumbnail','thumbnailUrl','playlist_id','url','scrap','scrap_url','scrapUrl')),'{}'::jsonb)
+          ) ORDER BY r.service,r.external_id) FROM core.game_refs r
+          WHERE r.game_id=c.id AND r.service=ANY(${STORE_SERVICES}::text[])), '[]'::jsonb) AS refs
+      FROM core.game_catalog c WHERE c.status='active'
+      ORDER BY c.updated_at DESC,c.title ASC LIMIT 500
+    ), content_refs AS (
+      SELECT r.game_id,r.service,r.external_id,
+        COALESCE((SELECT jsonb_object_agg(k,v) FROM jsonb_each(CASE WHEN jsonb_typeof(r.metadata)='object' THEN r.metadata ELSE '{}'::jsonb END) e(k,v)
+          WHERE k IN ('thumbnail','thumbnailUrl','playlist_id','url','scrap','scrap_url','scrapUrl')),'{}'::jsonb) AS metadata
+      FROM core.game_refs r WHERE r.service=ANY(${CONTENT_REF_SERVICES}::text[])
+    ), articles AS (
+      SELECT DISTINCT ON (l.game_id) l.game_id,c.url,c.title,c.status
+      FROM core.content_game_links l JOIN core.contents c ON c.id=l.content_id
+      WHERE c.content_type='article' AND c.source='archive-salvager' AND COALESCE(c.url,'')<>''
+      ORDER BY l.game_id,CASE c.status WHEN 'published' THEN 0 WHEN 'reviewed' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END,
+        COALESCE(c.published_at,c.updated_at) DESC NULLS LAST,c.updated_at DESC NULLS LAST
+    )
+    SELECT COALESCE((SELECT jsonb_agg(to_jsonb(g)-'updated_at' ORDER BY g.updated_at DESC,g.title ASC) FROM games g),'[]'::jsonb) AS games,
+      COALESCE((SELECT jsonb_agg(to_jsonb(r)-'external_id' ORDER BY r.game_id,r.service,r.external_id) FROM content_refs r),'[]'::jsonb) AS content_refs,
+      COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.game_id) FROM articles a),'[]'::jsonb) AS articles
   `;
-  const map = new Map();
-  for (const row of rows) {
-    const gameId = String(row.game_id || '');
-    if (!gameId) continue;
-    if (!map.has(gameId)) map.set(gameId, []);
-    map.get(gameId).push({
-      service: String(row.service || ''),
-      metadata: row.metadata && typeof row.metadata === 'object' ? row.metadata : {}
-    });
-  }
-  return map;
-}
-
-async function fetchSalvagedArticles() {
-  const databaseUrl = getDatabaseUrl();
-  if (!databaseUrl) return new Map();
-  const sql = neon(databaseUrl);
-  const rows = await sql`
-    SELECT DISTINCT ON (l.game_id)
-      l.game_id, c.url, c.title, c.status
-    FROM core.content_game_links l
-    JOIN core.contents c ON c.id = l.content_id
-    WHERE c.content_type = 'article'
-      AND c.source = 'archive-salvager'
-      AND COALESCE(c.url, '') <> ''
-    ORDER BY l.game_id,
-      CASE c.status WHEN 'published' THEN 0 WHEN 'reviewed' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END,
-      COALESCE(c.published_at, c.updated_at) DESC NULLS LAST,
-      c.updated_at DESC NULLS LAST
-  `;
-  return new Map(rows.map(row => [String(row.game_id || ''), {
-    url: String(row.url || ''), title: String(row.title || ''), status: String(row.status || '')
-  }]));
+  const row=rows[0];
+  if(rows.length!==1||!Array.isArray(row?.games)||!Array.isArray(row.content_refs)||!Array.isArray(row.articles)||row.games.length>500)throw Error('catalog_core_invalid');
+  const games=row.games.map(r=>({id:String(r.id||''),title:String(r.title||''),description:String(r.description||''),storeUrl:String(r.store_url||''),category:String(r.category||''),sourceOfTruth:String(r.source_of_truth||''),tags:Array.isArray(r.tags)?r.tags:[],refs:Array.isArray(r.refs)?r.refs:[]}));
+  const contentRefs=new Map();
+  for(const r of row.content_refs){const id=String(r.game_id||'');if(!id)continue;if(!contentRefs.has(id))contentRefs.set(id,[]);contentRefs.get(id).push({service:String(r.service||''),metadata:r.metadata&&typeof r.metadata==='object'?r.metadata:{}});}
+  const salvagedArticles=new Map(row.articles.map(r=>[String(r.game_id||''),{url:String(r.url||''),title:String(r.title||''),status:String(r.status||'')}]));
+  return {games,contentRefs,salvagedArticles};
 }
 
 function asArray(value) { return Array.isArray(value) ? value : []; }
@@ -211,11 +182,10 @@ export default async function handler(req, res, internal=null) {
   res.setHeader('X-Robots-Tag', 'index, follow');
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   try {
-    let refsOk=true,articlesOk=true;
-    const [games, contentRefs, salvagedArticles, scraps] = await Promise.all([
-      fetchCoreGames(),
-      fetchContentRefs().catch(error => { refsOk=false; console.error('[sales-catalog] content refs query failed', error?.message || error); return new Map(); }),
-      fetchSalvagedArticles().catch(error => { articlesOk=false; console.error('[sales-catalog] salvaged article query failed', error?.message || error); return new Map(); }),
+    const databaseUrl=getDatabaseUrl();
+    if(!databaseUrl)throw Error('database_not_configured');
+    const [{games,contentRefs,salvagedArticles},scraps]=await Promise.all([
+      fetchCatalogCore(neon(databaseUrl)),
       fetchScraps(internal?.dailyRefresh===true?20000:8000)
     ]);
     const coreRows = games.map(game => {
@@ -238,7 +208,7 @@ export default async function handler(req, res, internal=null) {
       };
     });
     const rows = mergeScraps(coreRows, scraps.rows);
-    const coreComplete = refsOk && articlesOk && games.length < 500 && Boolean(getDatabaseUrl());
+    const coreComplete = games.length < 500;
     const catalogComplete = coreComplete && scraps.ok === true;
     if (catalogComplete && internal?.dailyRefresh !== true) {
       res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
