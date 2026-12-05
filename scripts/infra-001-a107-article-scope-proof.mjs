@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {reconcileArticleScope} from '../lib/sale-article-scope.mjs';
+import {previewInput,dailyView} from '../lib/sale-daily-view.js';
+const now=Date.now(),rev='12345678-1234-1234-1234-123456789abc',d=previewInput(now),v=dailyView(d,now),prev={daily:{generatedAt:v.updatedAt,rows:v.rows,prices:v.prices,products:v.products},states:{legacy:{appid:'123',onSale:false}},metadata:{saleSourceRevision:rev,saleSourceDirty:true}};
+const rows=d.rows.map(r=>({...r,salvagedArticle:r.articleUrl?{status:'published'}:null})),catalog={ok:true,summary:{catalogComplete:true,scrapsBackendOk:true},rows:[{...rows[0],title:'changed elsewhere'},{...rows[1],title:'article edited'},rows[2],{id:'new-article',appid:'999',title:'new',articleUrl:'https://harf-way.com/new/',sources:['article'],salvagedArticle:{status:'published'}}]};
+let steam=[],fan=[],lookups=0;
+const effects={clock:()=>now,lookup:async()=>{lookups++;throw Error('unexpected lookup')},fetchSteam:async ids=>{steam.push(...ids);return new Map(ids.map(id=>[id,{appid:id,ok:true,priceAvailable:true,currency:'JPY',finalYen:500,discountPercent:0,onSale:false,fetchedAt:now}]))},fetchFan:async ids=>{fan.push(...ids);return {ok:true,products:{}}}};
+let r=await reconcileArticleScope(prev,catalog,rev,{...effects,allowedChangedIds:new Set(['fixture-2','new-article'])});
+assert.equal(r.daily.rows.find(x=>x.id==='fixture-1').title,v.rows[0].title);assert.equal(r.daily.rows.find(x=>x.id==='fixture-2').title,'article edited');assert.deepEqual(steam,['999']);assert.deepEqual(fan,['999']);assert.equal(lookups,0);assert.equal(r.states,prev.states);assert.equal(r.daily.generatedAt,prev.daily.generatedAt);
+r=await reconcileArticleScope(prev,{...catalog,rows:catalog.rows.filter(x=>x.id!=='fixture-2')},rev,{...effects,allowedChangedIds:new Set(['fixture-2'])});
+assert.equal(r.daily.rows.some(x=>x.id==='fixture-2'),false);assert.equal(r.daily.prices['1249480'],undefined);assert.deepEqual(steam,['999']);
+console.log('A107 scoped article PASS unrelated isolation, one new ID, removal, retained legacy scope, original timestamps');
