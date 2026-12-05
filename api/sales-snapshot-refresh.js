@@ -9,6 +9,7 @@ import {
   emptySnapshot,
   readSnapshot,
   claimDailyAttempt,
+  readClaimedSnapshot,
   writeSnapshot,
   snapshotSaleItems,
 } from './_sales-snapshot-store.js';
@@ -89,7 +90,7 @@ export default async function handler(req, res) {
       sync:()=>callLocal(waysCoreSync,{method:'GET',headers:req.headers||{},query:{}})
     });
     if(preflight.skipped) return res.status(200).json({ok:true,skipped:true,reason:'daily_attempt_already_claimed'});
-    const existing = preflight.existing;
+    const existing = await readClaimedSnapshot(preflight.existing,attemptDay,attemptStartedAt);
     if(Date.now()-startedAt>60000) throw Error('daily_sync_budget_exceeded');
     const catalog = await fetchCatalog();
     const complete=catalog.summary?.catalogComplete===true&&catalog.summary?.scrapsBackendOk===true;
@@ -201,7 +202,7 @@ export default async function handler(req, res) {
     });
   } catch (error) {
     console.error('[sales-snapshot-refresh]', error?.message || error);
-    return res.status(['sale_snapshot_write_conflict','daily_claim_conflict'].includes(error?.message)?409:503).json({
+    return res.status(['sale_snapshot_write_conflict','daily_claim_conflict','daily_post_sync_conflict'].includes(error?.message)?409:503).json({
       ok: false,
       dryRun,
       error: String(error?.message || 'sale_snapshot_refresh_failed'),

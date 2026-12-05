@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { SALES_SNAPSHOT_ID } from './_sales-snapshot-store.js';
 import { neon } from '@neondatabase/serverless';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
@@ -103,6 +105,45 @@ async function fallbackProductionCore(){
   }));
 }
 
+// Same-database statement: revision invalidation and source mutation commit together.
+// No snapshot row means no guarded mutation. Preview keeps its original isolated behavior.
+async function mutateProductionLink(sql,{wayId,coreGameId,externalUrl,metadata,remove=false}){
+ const revision=randomUUID();
+ const result=remove?await sql`
+   WITH fence AS (
+     UPDATE core.contents
+     SET metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object('saleSourceRevision',${revision}::text,'saleSourceDirty',true)
+     WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+     RETURNING id
+   ), changed AS (
+     DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} AND EXISTS(SELECT 1 FROM fence)
+     RETURNING game_id
+   )
+   SELECT (SELECT count(*)::int FROM fence) AS fenced,
+          (SELECT count(*)::int FROM changed) AS changed,
+          (SELECT game_id FROM changed LIMIT 1) AS game_id
+ `:await sql`
+   WITH fence AS (
+     UPDATE core.contents
+     SET metadata=COALESCE(metadata,'{}'::jsonb)||jsonb_build_object('saleSourceRevision',${revision}::text,'saleSourceDirty',true)
+     WHERE id=${SALES_SNAPSHOT_ID} AND content_type='sale_snapshot' AND source='sale-watch' AND status='active'
+     RETURNING id
+   ), changed AS (
+     INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
+     SELECT 'ways',${wayId},${coreGameId},${externalUrl},${JSON.stringify(metadata)}::jsonb,now() FROM fence
+     ON CONFLICT (service,external_id) DO UPDATE SET game_id=EXCLUDED.game_id,
+       external_url=EXCLUDED.external_url,metadata=COALESCE(core.game_refs.metadata,'{}'::jsonb)||EXCLUDED.metadata,updated_at=now()
+     RETURNING game_id
+   )
+   SELECT (SELECT count(*)::int FROM fence) AS fenced,
+          (SELECT count(*)::int FROM changed) AS changed,
+          (SELECT game_id FROM changed LIMIT 1) AS game_id
+ `;
+ const r=result[0];
+ if(r?.fenced!==1||(!remove&&r.changed!==1)){const error=Error('sale_source_fence_unavailable');error.status=503;throw error;}
+ return {removed:r.changed>0,game_id:r.game_id||''};
+}
+
 export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Robots-Tag','noindex, nofollow');
@@ -153,7 +194,8 @@ export default async function handler(req,res){
       if(!gameRows[0])return res.status(404).json({ok:false,error:'core_game_not_found'});
       const externalUrl=`${PRODUCTION_BASE}/?game=${encodeURIComponent(wayId)}`;
       const metadata={source:'db-master',title:way.title,video_url:way.video,store_url:way.storeUrl,linked_at:new Date().toISOString(),link_method:'manual-confirm'};
-      await sql`
+      if(config.production)await mutateProductionLink(sql,{wayId,coreGameId,externalUrl,metadata});
+      else await sql`
         INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
         VALUES ('ways',${wayId},${coreGameId},${externalUrl},${JSON.stringify(metadata)}::jsonb,now())
         ON CONFLICT (service,external_id) DO UPDATE SET
@@ -175,7 +217,8 @@ export default async function handler(req,res){
         return res.status(200).json({ok:true,simulated:true,previewOnly:true,writeMode:'preview-dry-run',wayId});
       }
       const sql=neon(config.url);
-      const rows=await sql`DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} RETURNING game_id`;
+      const result=config.production?await mutateProductionLink(sql,{wayId,remove:true}):null;
+      const rows=config.production?(result.removed?[{game_id:result.game_id}]:[]):await sql`DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} RETURNING game_id`;
       return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,removed:rows.length>0,previousCoreGameId:string(rows[0]?.game_id,500)});
     }
 

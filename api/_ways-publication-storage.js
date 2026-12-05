@@ -62,3 +62,9 @@ export function createWaysRuntimeProbeStorage({revision,transport='default'}){
  if(!/^a41-[0-9a-f-]{36}$/.test(revision))throw Error('ways_runtime_probe_scope');
  return createStorage('__infra-proof/a41/'+revision+'.json',process.env,true,transport);
 }
+
+// SALE owner adapter reuses the fixed private bucket; never reuse WAYS current key.
+export function createSaleManualStorage(){
+ if(process.env.VERCEL_ENV!=='production'||process.env.SALE_PUBLICATION_WRITES_ENABLED!=='1')throw Error('sale_publication_storage_disabled');
+ return createStorage('publication/sale-watch/v1/current.json',process.env,false,'path');
+}

@@ -1,3 +1,4 @@
+import {sourceRevision,sourceFenceMetadata} from '../lib/sale-source-fence.js';
 import { neon } from '@neondatabase/serverless';
 
 export const SALES_SNAPSHOT_ID = 'runtime-sale-watch-live-v1';
@@ -44,8 +45,7 @@ export function emptySnapshot() {
   };
 }
 
-export async function readSnapshot() {
-  const sql = getSql();
+export async function readSnapshot(sql=getSql()) {
   const rows = await sql`
     SELECT id, body_text, metadata, updated_at
     FROM core.contents
@@ -90,9 +90,23 @@ export async function claimDailyAttempt(previous, day, startedAt) {
       AND source = 'sale-watch' AND status = 'active'
       AND body_text = ${previous[READ_BODY]}
       AND COALESCE(metadata->>'dailyAttemptDay', '') < ${day}
+      AND COALESCE(metadata->>'saleSourceRevision', '') = ${sourceRevision(previous.metadata)}
     RETURNING id
   `;
   return rows.length === 1;
+}
+
+export function snapshotEvidence(snapshot){
+ if(!snapshot||typeof snapshot[READ_BODY]!=='string'||!snapshot.metadata||typeof snapshot.metadata!=='object'||Array.isArray(snapshot.metadata))throw Error('sale_snapshot_evidence_invalid');
+ return {snapshot,body:snapshot[READ_BODY]};
+}
+
+export async function readClaimedSnapshot(previous,day,startedAt,read=readSnapshot) {
+  if(!previous||typeof previous[READ_BODY]!=='string')throw Error('daily_claim_requires_existing_snapshot');
+  const current=await read();
+  if(!current||current[READ_BODY]!==previous[READ_BODY]||current.metadata?.dailyAttemptDay!==day||current.metadata?.dailyAttemptStartedAt!==startedAt)throw Error('daily_post_sync_conflict');
+  sourceFenceMetadata(current.metadata);
+  return current;
 }
 
 export async function writeSnapshot(snapshot, metadata = {}, previous) {
@@ -114,6 +128,7 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
     country: 'JP',
     currency: 'JPY',
     ...metadata,
+    ...sourceFenceMetadata(previous?.metadata),
     generatedAt: snapshot.generatedAt || now,
   };
 
@@ -154,6 +169,8 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
       AND body_text = ${previous[READ_BODY]}
       AND metadata->>'dailyAttemptDay' = ${metadata.dailyAttemptDay || ''}
       AND metadata->>'dailyAttemptStartedAt' = ${metadata.dailyAttemptStartedAt || ''}
+      AND COALESCE(metadata->>'saleSourceRevision', '') = ${sourceRevision(previous.metadata)}
+      AND metadata = ${JSON.stringify(previous.metadata)}::jsonb
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');
