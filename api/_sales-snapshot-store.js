@@ -45,8 +45,7 @@ export function emptySnapshot() {
   };
 }
 
-export async function readSnapshot() {
-  const sql = getSql();
+export async function readSnapshot(sql=getSql()) {
   const rows = await sql`
     SELECT id, body_text, metadata, updated_at
     FROM core.contents
@@ -91,6 +90,10 @@ export async function claimDailyAttempt(previous, day, startedAt) {
       AND source = 'sale-watch' AND status = 'active'
       AND body_text = ${previous[READ_BODY]}
       AND COALESCE(metadata->>'dailyAttemptDay', '') < ${day}
+      AND COALESCE(metadata->'saleSourceDirty','false'::jsonb) IN ('false'::jsonb,'true'::jsonb)
+      AND (COALESCE(metadata->'saleSourceDirty','false'::jsonb)='false'::jsonb
+        OR (metadata->>'manualSaleStartedAt' IS NOT NULL
+            AND (metadata->>'manualSaleStartedAt')::timestamptz < now()-interval '330 seconds'))
     RETURNING id
   `;
   return rows.length === 1;
@@ -111,12 +114,20 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
   });
 
   const sequence=nextPublicationSequence(previous);
+  const prior=previous?.metadata||{};
+  const complete=metadata.dailyStatus==='updated'&&metadata.catalogMode==='complete'&&metadata.scrapsBackendOk===true&&metadata.failedChecks===0;
+  // A failed/degraded daily cycle must never erase an unresolved manual fence.
+  const sourceFields={};
+  for(const key of ['saleSourceRevision','saleSourceDirty','manualSaleStartedAt'])if(Object.hasOwn(prior,key))sourceFields[key]=prior[key];
+  if(complete&&sourceFields.saleSourceDirty===true){sourceFields.saleSourceDirty=false;delete sourceFields.manualSaleStartedAt;}
   const meta = {
     version: SALES_SNAPSHOT_VERSION,
     country: 'JP',
     currency: 'JPY',
     ...metadata,
     publicationSequence:sequence,
+    ...sourceFields,
+    dailyFinishedAttemptStartedAt:metadata.dailyAttemptStartedAt||null,
     generatedAt: snapshot.generatedAt || now,
   };
 
@@ -158,6 +169,9 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
       AND metadata->>'dailyAttemptDay' = ${metadata.dailyAttemptDay || ''}
       AND metadata->>'dailyAttemptStartedAt' = ${metadata.dailyAttemptStartedAt || ''}
       AND COALESCE(metadata->'publicationSequence','0'::jsonb)=${JSON.stringify(publicationSequence(previous.metadata?.publicationSequence))}::jsonb
+      AND (metadata->'saleSourceRevision') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'saleSourceRevision')
+      AND (metadata->'saleSourceDirty') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'saleSourceDirty')
+      AND (metadata->'manualSaleStartedAt') IS NOT DISTINCT FROM (${JSON.stringify(previous.metadata||{})}::jsonb->'manualSaleStartedAt')
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');

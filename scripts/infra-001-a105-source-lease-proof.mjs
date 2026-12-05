@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {sourceFenceQuery} from '../lib/archive-article-transaction.mjs';
+const sql=(s,...p)=>({sql:s.join('?'),params:p});
+const q=sourceFenceQuery(sql,'12345678-1234-1234-1234-123456789abc');
+assert.match(q.sql,/manualSaleStartedAt/);assert.match(q.sql,/saleSourceDirty','false'::jsonb\)='false'/);assert.match(q.sql,/dailyFinishedAttemptStartedAt/);assert.match(q.sql,/330 seconds/);assert.match(q.sql,/1 \/ CASE WHEN count\(\*\)=1/);
+const src=await readFile('api/_sales-snapshot-store.js','utf8'),claim=src.slice(src.indexOf('export async function claimDailyAttempt'),src.indexOf('export async function writeSnapshot')),write=src.slice(src.indexOf('export async function writeSnapshot'),src.indexOf('export function snapshotSaleItems'));
+assert.match(claim,/manualSaleStartedAt/);assert.match(claim,/330 seconds/);assert.match(write,/dailyFinishedAttemptStartedAt/);assert.match(write,/if\(complete&&sourceFields.saleSourceDirty===true\)/);
+for(const k of ['saleSourceRevision','saleSourceDirty','manualSaleStartedAt'])assert.ok(write.includes("(metadata->'"+k+"') IS NOT DISTINCT FROM"));
+console.log('A105 source lease PASS SQL guards, active daily/manual exclusion, dirty preservation, CAS source fields (structure only)');
