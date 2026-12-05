@@ -74,3 +74,5 @@ export function createDailyPriceCacheReader(){const s=createDailyPriceCacheStora
 export function createDailySaleViewStorage(){if(process.env.VERCEL_ENV!=='production')throw Error('daily_sale_view_production_only');return createStorage('publication/sale-daily-view/v1/current.json',process.env,false,'path')}
 
 export function createDailySaleStripStorage(){if(process.env.VERCEL_ENV!=='production')throw Error('daily_sale_strip_production_only');return createStorage('publication/sale-strip/v1/current.json',process.env,false,'path')}
+
+export function createStripSeedStorage(env=process.env){if(env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!=='preview/infra-001-a101-strip-seed-20261205')throw Error('strip_seed_scope');const s=createStorage('publication/sale-strip/v1/current.json',env,false,'path');return {readVersion:()=>s.readVersion(),readVersionOrMissing:()=>s.readVersionOrMissing(),putConditional:(raw,expected)=>{if(expected!==null)throw Error('strip_seed_create_only');return s.putConditional(raw,null)},close:()=>s.close()}}
