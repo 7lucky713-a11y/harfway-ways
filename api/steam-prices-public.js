@@ -1,3 +1,4 @@
+import {legacyPriceCacheEnabled,serveLegacyPriceCache} from './_sale-legacy-price-cache.js';
 import { getSteamPrices, steamSaleCacheTtlSeconds } from './_steam-sale-core.js';
 
 export default async function handler(req, res) {
@@ -16,6 +17,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, appids: [], prices: {} });
   }
 
+  if(legacyPriceCacheEnabled())return serveLegacyPriceCache(res,appids,'steam');
   try {
     const map = await getSteamPrices(appids, forceRefresh);
     const prices = {};

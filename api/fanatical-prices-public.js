@@ -1,3 +1,4 @@
+import {legacyPriceCacheEnabled,serveLegacyPriceCache} from './_sale-legacy-price-cache.js';
 const MCP_URL = 'https://mcp.fanatical.com/mcp';
 const AWIN_ADVERTISER_ID = '118821';
 const AWIN_PUBLISHER_ID = '3107261';
@@ -191,6 +192,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, country: 'JP', currency: 'JPY', appids: [], products: {} });
   }
 
+  if(legacyPriceCacheEnabled())return serveLegacyPriceCache(res,appids,'fanatical');
   let sessionId = '';
   try {
     sessionId = await openSession();
