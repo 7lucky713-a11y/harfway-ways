@@ -38,7 +38,11 @@ async function fetchContentRefs() {
   if (!databaseUrl) return new Map();
   const sql = neon(databaseUrl);
   const rows = await sql`
-    SELECT game_id, service, external_id, external_url, metadata
+    SELECT game_id, service,
+      COALESCE((SELECT jsonb_object_agg(k,v)
+        FROM jsonb_each(CASE WHEN jsonb_typeof(metadata)='object' THEN metadata ELSE '{}'::jsonb END) AS e(k,v)
+        WHERE k IN ('thumbnail','thumbnailUrl','playlist_id','url','scrap','scrap_url','scrapUrl')
+      ), '{}'::jsonb) AS metadata
     FROM core.game_refs
     WHERE service = ANY(${CONTENT_REF_SERVICES}::text[])
     ORDER BY game_id, service, external_id
@@ -50,8 +54,6 @@ async function fetchContentRefs() {
     if (!map.has(gameId)) map.set(gameId, []);
     map.get(gameId).push({
       service: String(row.service || ''),
-      externalId: String(row.external_id || ''),
-      externalUrl: String(row.external_url || ''),
       metadata: row.metadata && typeof row.metadata === 'object' ? row.metadata : {}
     });
   }
