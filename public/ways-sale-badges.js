@@ -3,7 +3,8 @@
   const STEAM_API = '/api/steam-prices-public?appids=';
   const FAN_API = '/api/fanatical-prices-public?appids=';
   const BATCH_SIZE = 8;
-  const dailyMode=document.documentElement.dataset.waysSaleDaily==='1';
+  const priceCacheMode=document.documentElement.dataset.waysPriceCache==='1';
+  const dailyMode=priceCacheMode||document.documentElement.dataset.waysSaleDaily==='1';
   let dailyData=null, dailyLoad=null;
   const offers = new Map();
   const queued = new Set();
@@ -56,10 +57,10 @@
   function loadDaily(){
     if(!dailyLoad)dailyLoad=(async()=>{
       try{
-        const r=await fetch('/api/sales-daily-reader',{cache:'no-store'});
+        const r=await fetch(priceCacheMode?'/api/ways-price-badges':'/api/sales-daily-reader',{cache:priceCacheMode?'default':'no-store'});
         if(!r.ok)throw Error('daily_reader_unavailable');
         const data=await r.json(),obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
-        if(data?.ok!==true||data.schema!=='sale-watch-daily-v1'||!fresh(data.updatedAt,Date.now())||!Array.isArray(data.rows)||data.rows.length>1500||!obj(data.prices)||!obj(data.products))throw Error('daily_reader_invalid');
+        if(data?.ok!==true||data.schema!==(priceCacheMode?'ways-price-badges-v1':'sale-watch-daily-v1')||!fresh(data.updatedAt,Date.now())||(!priceCacheMode&&(!Array.isArray(data.rows)||data.rows.length>1500))||!obj(data.prices)||!obj(data.products))throw Error('daily_reader_invalid');
         dailyData=data;
       }catch{dailyData=null;}
       schedulePaint();

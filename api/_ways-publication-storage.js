@@ -68,3 +68,5 @@ export function createDailyPriceCacheStorage(){
  if(process.env.VERCEL_ENV!=='production')throw Error('price_cache_production_only');
  return createStorage('publication/sale-prices/v1/current.json',process.env,false,'path');
 }
+
+export function createDailyPriceCacheReader(){const s=createDailyPriceCacheStorage();return {readVersion:()=>s.readVersion(),close:()=>s.close()}}
