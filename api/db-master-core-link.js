@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import {runArchiveSaleMutation} from './_sale-manual-owner.js';
 import { SALES_SNAPSHOT_ID } from './_sales-snapshot-store.js';
 import { neon } from '@neondatabase/serverless';
 
@@ -107,8 +107,15 @@ async function fallbackProductionCore(){
 
 // Same-database statement: revision invalidation and source mutation commit together.
 // No snapshot row means no guarded mutation. Preview keeps its original isolated behavior.
-async function mutateProductionLink(sql,{wayId,coreGameId,externalUrl,metadata,remove=false}){
- const revision=randomUUID();
+async function mutateProductionLink(sql,{wayId,coreGameId,externalUrl,metadata,remove=false},{production,revision}){
+ if(!production){
+  if(remove){const rows=await sql`DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} RETURNING game_id`;return {removed:rows.length>0,game_id:rows[0]?.game_id||''};}
+  await sql`INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
+   VALUES ('ways',${wayId},${coreGameId},${externalUrl},${JSON.stringify(metadata)}::jsonb,now())
+   ON CONFLICT (service,external_id) DO UPDATE SET game_id=EXCLUDED.game_id,external_url=EXCLUDED.external_url,metadata=COALESCE(core.game_refs.metadata,'{}'::jsonb)||EXCLUDED.metadata,updated_at=now()`;
+  return {removed:false,game_id:coreGameId};
+ }
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(revision||''))throw Error('sale_source_revision_invalid');
  const result=remove?await sql`
    WITH fence AS (
      UPDATE core.contents
@@ -194,7 +201,7 @@ export default async function handler(req,res){
       if(!gameRows[0])return res.status(404).json({ok:false,error:'core_game_not_found'});
       const externalUrl=`${PRODUCTION_BASE}/?game=${encodeURIComponent(wayId)}`;
       const metadata={source:'db-master',title:way.title,video_url:way.video,store_url:way.storeUrl,linked_at:new Date().toISOString(),link_method:'manual-confirm'};
-      if(config.production)await mutateProductionLink(sql,{wayId,coreGameId,externalUrl,metadata});
+      if(config.production)await runArchiveSaleMutation(sql,true,options=>mutateProductionLink(sql,{wayId,coreGameId,externalUrl,metadata},options));
       else await sql`
         INSERT INTO core.game_refs (service,external_id,game_id,external_url,metadata,updated_at)
         VALUES ('ways',${wayId},${coreGameId},${externalUrl},${JSON.stringify(metadata)}::jsonb,now())
@@ -217,13 +224,14 @@ export default async function handler(req,res){
         return res.status(200).json({ok:true,simulated:true,previewOnly:true,writeMode:'preview-dry-run',wayId});
       }
       const sql=neon(config.url);
-      const result=config.production?await mutateProductionLink(sql,{wayId,remove:true}):null;
+      const result=config.production?(await runArchiveSaleMutation(sql,true,options=>mutateProductionLink(sql,{wayId,remove:true},options))).mutation:null;
       const rows=config.production?(result.removed?[{game_id:result.game_id}]:[]):await sql`DELETE FROM core.game_refs WHERE service='ways' AND external_id=${wayId} RETURNING game_id`;
       return res.status(200).json({ok:true,simulated:false,writeMode:config.mode,wayId,removed:rows.length>0,previousCoreGameId:string(rows[0]?.game_id,500)});
     }
 
     return res.status(405).json({ok:false,error:'method_not_allowed'});
   }catch(error){
+    if(error?.sourceResult)return res.status(503).json({ok:false,error:'sale_publication_unconfirmed',sourceResult:error.sourceResult});
     const status=Number(error?.status)||500;
     console.error('[db-master-core-link]',error?.message||error);
     return res.status(status).json({ok:false,error:error?.message||'db_master_core_link_failed'});

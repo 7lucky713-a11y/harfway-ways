@@ -1,5 +1,8 @@
 import { neon } from '@neondatabase/serverless';
-import { archivePublicationReply } from './_ways-local-owner.js';
+import { localWaysOwner } from './_ways-local-owner.js';
+import { runArchiveSaleMutation } from './_sale-manual-owner.js';
+import { runSaleThenWays } from '../lib/sale-ways-owner-order.mjs';
+import { sourceFenceQuery } from '../lib/archive-article-transaction.mjs';
 import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
 
 const STORE_SERVICES=new Set([
@@ -38,7 +41,21 @@ export default async function handler(req,res){
     if(!config.url)return res.status(503).json({ok:false,error:'core_database_not_configured',writeMode:config.mode});
 
     const sql=neon(config.url);
-    return await archivePublicationReply(sql,res,async (reply,sql)=>{
+    const result=await runSaleThenWays({
+      runSale:work=>runArchiveSaleMutation(sql,config.production,work),
+      runWays:async work=>{
+        const value=await localWaysOwner(sql,work);
+        if(!['disabled','published'].includes(value.publication.status)){
+          const error=Error('ways_publication_unconfirmed');error.sourceResult=value.mutation?.body?.ok===true?'committed':'not_confirmed';throw error;
+        }
+        return value;
+      },
+      // Existing ownerSql is an executing tagged template, not a Neon query builder.
+      // The fence commits before the existing multi-statement source operation.
+      // On partial failure it remains dirty, and SALE stays closed.
+      fence:(scopedSql,revision)=>sourceFenceQuery(scopedSql,revision),
+      work:async sql=>{
+      const reply=(status,body)=>({status,body});
     const gameRows=await sql`
       SELECT id,title,source_of_truth,store_url,article_url,status
       FROM core.games WHERE id=${gameId} LIMIT 1
@@ -84,8 +101,11 @@ export default async function handler(req,res){
       ok:true,deletedGame:false,unlinkedOnly:true,gameId,title:game.title,
       articleUrl,protectedRefs:nonStoreRefs.map(r=>r.service),writeMode:config.mode
     });
-    });
+    }});
+    const {mutation,publication}=result.mutation;
+    return res.status(mutation.status).json(publication.status==='disabled'?mutation.body:{...mutation.body,waysPublication:publication});
   }catch(error){
+    if(error?.sourceResult)return res.status(503).json({ok:false,error:'publication_unconfirmed',sourceResult:error.sourceResult});
     console.error('[archive-delete-game]',error);
     return res.status(500).json({ok:false,error:'archive_delete_game_failed'});
   }

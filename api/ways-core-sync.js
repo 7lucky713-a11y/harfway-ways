@@ -2,6 +2,9 @@ import { neon } from '@neondatabase/serverless';
 import { waysWriterActive, updatePublishedWays } from './_ways-publication.js';
 import { runWaysSyncOwner } from '../lib/ways-sync-owner.js';
 import { ownerSql } from './_ways-db-owner.js';
+import { saleOwnersVerified } from './_sale-manual-owner.js';
+import { runSaleAwareWaysSync } from '../lib/sale-daily-sync-scope.mjs';
+import { sourceFenceQuery } from '../lib/archive-article-transaction.mjs';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 const PRODUCTION_BASE = 'https://harfway-playback.vercel.app';
@@ -304,7 +307,7 @@ async function applyProduction(sql, ways, plan) {
   return { results, errors };
 }
 
-export default async function handler(req, res) {
+export default async function handler(req, res, internal=null) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
@@ -332,14 +335,19 @@ export default async function handler(req, res) {
     const url = databaseUrl();
     if (!url) return res.status(503).json({ ok: false, error: 'core_database_not_configured' });
     const sql = neon(url);
-    const {plan,applied}=await runWaysSyncOwner({
-      enabled:await waysWriterActive(),
-      initialWays:ways,
-      fetchWays,
-      loadCore:()=>productionCoreGames(sql),
-      planActions,
-      apply:(currentWays,currentPlan,owner)=>applyProduction(ownerSql(sql,owner),currentWays,currentPlan),
-      update:updatePublishedWays
+    const {plan,applied}=await runSaleAwareWaysSync({
+      enabled:saleOwnersVerified(),context:internal?.dailySaleContext,
+      fence:(scopedSql,revision)=>sourceFenceQuery(scopedSql,revision),
+      runWays:async fence=>runWaysSyncOwner({
+        enabled:await waysWriterActive(),
+        initialWays:ways,fetchWays,loadCore:()=>productionCoreGames(sql),planActions,
+        apply:async(currentWays,currentPlan,owner)=>{
+          const scoped=ownerSql(sql,owner);
+          if(fence&&currentPlan.items.some(i=>i.action==='link-existing'||i.action==='create-and-link'))await fence(scoped);
+          return applyProduction(scoped,currentWays,currentPlan);
+        },
+        update:updatePublishedWays
+      })
     });
 
     if (applied.errors.length) {

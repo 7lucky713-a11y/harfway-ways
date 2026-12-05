@@ -13,6 +13,7 @@ import {getDailyFanatical} from './fanatical-prices-public.js';
 import {resolveDailyArticle} from './article-steam-public.js';
 // Fixed false until all source owners, daily writer, readers and recovery are verified.
 const ALL_SOURCE_OWNERS_VERIFIED=false;
+export const saleOwnersVerified=()=>ALL_SOURCE_OWNERS_VERIFIED;
 async function loadCatalog(){
  let status=200,payload;
  const res={setHeader(){},status(v){status=v;return this},json(v){payload=v;return this}};
@@ -33,4 +34,10 @@ export async function runArchiveSaleMutation(sql,production,mutate){
    commit:args=>commitManualReconciliation(sql,{...args,ownersVerified:ALL_SOURCE_OWNERS_VERIFIED})
   });
  }finally{storage?.close()}
+}
+
+export async function runDailyPublication(options){
+ if(!ALL_SOURCE_OWNERS_VERIFIED)throw Error('sale_publication_gate');
+ const revision=randomUUID(),storage=createSaleManualStorage();
+ try{return await publishManual({...options,revision,storage,ownersVerified:ALL_SOURCE_OWNERS_VERIFIED,readCommitted:readSnapshot,project:(daily,now)=>{const view=dailyView(daily,now);return {generatedAt:view.updatedAt,rows:view.rows,prices:view.prices,products:view.products};}})}finally{storage.close()}
 }

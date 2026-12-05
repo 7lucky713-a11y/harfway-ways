@@ -1,4 +1,4 @@
-import {sourceRevision,sourceFenceMetadata} from '../lib/sale-source-fence.js';
+import {sourceRevision,sourceFenceMetadata,sourcePending} from '../lib/sale-source-fence.js';
 import { neon } from '@neondatabase/serverless';
 
 export const SALES_SNAPSHOT_ID = 'runtime-sale-watch-live-v1';
@@ -109,7 +109,7 @@ export async function readClaimedSnapshot(previous,day,startedAt,read=readSnapsh
   return current;
 }
 
-export async function writeSnapshot(snapshot, metadata = {}, previous) {
+export async function writeSnapshot(snapshot, metadata = {}, previous, owner=null) {
   if(previous!==null && (typeof previous!=='object'||typeof previous[READ_BODY]!=='string'))throw Error('snapshot_write_precondition_required');
   const sql = getSql();
   const now = new Date().toISOString();
@@ -123,12 +123,14 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
     ...(snapshot.daily ? {daily:snapshot.daily} : {}),
   });
 
+  if(owner&&(!previous||previous.metadata?.saleSourceRevision!==owner.revision||previous.metadata?.saleSourceDirty!==true||!owner.etag||metadata.dailyStatus!=='updated'||metadata.catalogMode!=='complete'||metadata.failedChecks!==0||sourcePending({...previous.metadata,saleSourceDirty:false})))throw Error('daily_publication_incomplete');
   const meta = {
     version: SALES_SNAPSHOT_VERSION,
     country: 'JP',
     currency: 'JPY',
     ...metadata,
     ...sourceFenceMetadata(previous?.metadata),
+    ...(owner?{saleSourceDirty:false,publicationRevision:owner.revision,publicationKind:'daily',publicationOwnerETag:owner.etag}:{}),
     generatedAt: snapshot.generatedAt || now,
   };
 
@@ -174,6 +176,7 @@ export async function writeSnapshot(snapshot, metadata = {}, previous) {
     RETURNING id
   `;
   if(rows.length!==1)throw Error('sale_snapshot_write_conflict');
+  if(owner)return {committed:true,revision:owner.revision,kind:'daily',daily:snapshot.daily,states:snapshot.states};
 }
 
 export function snapshotSaleItems(snapshot, maxAgeHours = SALES_PUBLIC_MAX_AGE_HOURS) {

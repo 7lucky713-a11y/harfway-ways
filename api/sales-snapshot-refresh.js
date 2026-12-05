@@ -1,12 +1,18 @@
+import {runDailySaleCycle} from '../lib/sale-daily-cycle.mjs';
+import {createDailySyncContext} from '../lib/sale-daily-sync-scope.mjs';
+import {saleOwnersVerified,runDailyPublication} from './_sale-manual-owner.js';
+import {sourceFenceQuery} from '../lib/archive-article-transaction.mjs';
+import {verifyLocalWaysDb} from './_ways-local-owner.js';
 import waysCoreSync from './ways-core-sync.js';
 import salesCatalog from './sales-catalog.js';
-import { runDailyPreflight, jstDay, proofDailyPreflight } from '../lib/sale-daily-preflight.js';
+import { jstDay, proofDailyPreflight } from '../lib/sale-daily-preflight.js';
 import { getDailyFanatical } from './fanatical-prices-public.js';
 import { resolveDailyArticle } from './article-steam-public.js';
 import { prepareDaily, proofSnapshot, resolveDailyCatalog } from '../lib/sale-daily-generator.js';
 import { getSteamPrices } from './_steam-sale-core.js';
 import {
   emptySnapshot,
+  getSql,
   readSnapshot,
   claimDailyAttempt,
   readClaimedSnapshot,
@@ -84,12 +90,29 @@ export default async function handler(req, res) {
 
   try {
     const attemptDay = jstDay(startedAt), attemptStartedAt = new Date(startedAt).toISOString();
-    const preflight = await runDailyPreflight({
-      day:attemptDay, read:readSnapshot,
+    const output=await runDailySaleCycle({
+      enabled:saleOwnersVerified(),day:attemptDay,read:readSnapshot,
       claim:previous=>claimDailyAttempt(previous,attemptDay,attemptStartedAt),
-      sync:()=>callLocal(waysCoreSync,{method:'GET',headers:req.headers||{},query:{}})
+      sync:context=>callLocal(waysCoreSync,{method:'GET',headers:req.headers||{},query:{}},{dailySaleContext:context}),
+      execute:(preflight,owner)=>executeDaily({preflight,owner,attemptDay,attemptStartedAt,startedAt}),
+      publish:runDailyPublication,
+      fence:async owner=>{const sql=getSql();await verifyLocalWaysDb(sql);await sourceFenceQuery(sql,owner.revision);},
+      makeContext:createDailySyncContext
     });
-    if(preflight.skipped) return res.status(200).json({ok:true,skipped:true,reason:'daily_attempt_already_claimed'});
+    if(output.skipped)return res.status(200).json({ok:true,skipped:true,reason:'daily_attempt_already_claimed'});
+    return res.status(200).json({...output.payload,...(output.publication?{publication:output.publication}:{})});
+  } catch (error) {
+    console.error('[sales-snapshot-refresh]', error?.message || error);
+    return res.status(['sale_snapshot_write_conflict','daily_claim_conflict','daily_post_sync_conflict'].includes(error?.message)?409:503).json({
+      ok: false,
+      dryRun,
+      error: String(error?.message || 'sale_snapshot_refresh_failed'),
+      durationMs: Date.now() - startedAt,
+    });
+  }
+}
+
+async function executeDaily({preflight,owner,attemptDay,attemptStartedAt,startedAt}){
     const existing = await readClaimedSnapshot(preflight.existing,attemptDay,attemptStartedAt);
     if(Date.now()-startedAt>60000) throw Error('daily_sync_budget_exceeded');
     const catalog = await fetchCatalog();
@@ -190,23 +213,14 @@ export default async function handler(req, res) {
       steamResults:priceResult instanceof Map?priceResult.size:null,
     };
 
-    if (!dryRun) await writeSnapshot(snapshot, metadata, existing);
+    const receipt=await writeSnapshot(snapshot, metadata, existing, owner);
 
-    return res.status(200).json({
+    return {receipt,payload:{
       ok: true,
-      dryRun,
+      dryRun:false,
       source: 'sales-catalog + steam-appdetails',
       updatedAt: checkedAt,
       metadata,
       sample: saleItems.slice(0, 12),
-    });
-  } catch (error) {
-    console.error('[sales-snapshot-refresh]', error?.message || error);
-    return res.status(['sale_snapshot_write_conflict','daily_claim_conflict','daily_post_sync_conflict'].includes(error?.message)?409:503).json({
-      ok: false,
-      dryRun,
-      error: String(error?.message || 'sale_snapshot_refresh_failed'),
-      durationMs: Date.now() - startedAt,
-    });
-  }
+    }};
 }
