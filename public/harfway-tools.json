@@ -149,6 +149,22 @@
           "scope": "page"
         }
       }
+    },
+    {
+      "id": "product-engine",
+      "project_slug": "product-engine",
+      "admin_url": "https://product-engine-bice.vercel.app/",
+      "sync_source": "local-registry",
+      "manifest": {
+        "harfway": true,
+        "id": "product-engine",
+        "name": "PRODUCT ENGINE",
+        "project_slug": "product-engine",
+        "group": "CREATE",
+        "role": "商品開発・Web雑誌編集",
+        "description": "商品企画・原価計算・製造見積もり・商品展開とODDMENTS向けWeb特集記事の編集を一つにまとめた作業ツール。",
+        "admin_url": "https://product-engine-bice.vercel.app/"
+      }
     }
   ]
 }
