@@ -14,7 +14,7 @@ const PATCH_STYLE = `
 .ways-embed-field{margin:10px 0;padding:12px;border:1px solid #30343a;border-radius:10px;background:#0d0f11}
 .ways-embed-field label{display:block;margin-bottom:6px;font-size:11px;font-weight:800}
 .ways-embed-row{display:flex;gap:8px;align-items:center}.ways-embed-row input{flex:1;min-width:0;width:100%;font-size:12px}.ways-embed-row button{white-space:nowrap}
-.ways-embed-note{display:block;margin-top:7px;color:#94949c;font-size:10px;line-height:1.5}
+.ways-embed-code{display:block;width:100%;min-height:88px;margin:6px 0 8px;resize:vertical;font:11px/1.6 ui-monospace,monospace}.ways-embed-field .ways-embed-code-label{margin-top:12px}.ways-embed-note{display:block;margin-top:7px;color:#94949c;font-size:10px;line-height:1.5}
 @media(max-width:700px){.ways-destination-types{grid-template-columns:1fr}.ways-embed-row{flex-wrap:wrap}.ways-embed-row input{flex-basis:100%}}
 </style>`;
 
@@ -95,23 +95,26 @@ const PATCH_SCRIPT = `
     let box=editor.querySelector('.ways-embed-field');
     if(!box){
       box=document.createElement('div');box.className='ways-embed-field';
-      box.innerHTML='<label for="waysEmbedUrl">埋め込み用URL</label><div class="ways-embed-row"><input id="waysEmbedUrl" type="text" readonly placeholder="公開・保存後に生成"><button type="button" class="btn" data-ways-embed-copy disabled>URLをコピー</button></div><small class="ways-embed-note" aria-live="polite"></small>';
+      box.innerHTML='<label for="waysEmbedUrl">埋め込み用URL</label><div class="ways-embed-row"><input id="waysEmbedUrl" type="text" readonly placeholder="公開・保存後に生成"><button type="button" class="btn" data-ways-embed-copy="url" disabled>URLをコピー</button></div><label class="ways-embed-code-label" for="waysEmbedHtml">埋め込み用HTML（WordPress）</label><textarea id="waysEmbedHtml" class="ways-embed-code" readonly spellcheck="false" placeholder="公開・保存後に生成"></textarea><button type="button" class="btn primary" data-ways-embed-copy="html" disabled>埋め込みHTMLをコピー</button><small class="ways-embed-note" aria-live="polite"></small>';
       videoField.insertAdjacentElement('afterend',box);
-      box.querySelector('button').addEventListener('click',async()=>{
-        const field=box.querySelector('input'),button=box.querySelector('button'),note=box.querySelector('small');
+      box.querySelectorAll('[data-ways-embed-copy]').forEach(button=>button.addEventListener('click',async()=>{
+        const isHtml=button.dataset.waysEmbedCopy==='html';
+        const field=box.querySelector(isHtml?'#waysEmbedHtml':'#waysEmbedUrl'),note=box.querySelector('small');
         if(button.disabled||!field.value)return;
-        try{await navigator.clipboard.writeText(field.value);note.textContent='埋め込み用URLをコピーしました。'}
-        catch{field.focus();field.select();note.textContent='URLを選択しました。Ctrl+Cでコピーしてください。'}
-      });
+        try{await navigator.clipboard.writeText(field.value);note.textContent=(isHtml?'埋め込みHTML':'埋め込み用URL')+'をコピーしました。'}
+        catch{field.focus();field.select();note.textContent='出力を選択しました。Ctrl+Cでコピーしてください。'}
+      }));
     }
-    const field=box.querySelector('input'),button=box.querySelector('button'),note=box.querySelector('small');
+    const field=box.querySelector('#waysEmbedUrl'),code=box.querySelector('#waysEmbedHtml'),note=box.querySelector('small');
     const status=String(document.querySelector('#state')?.textContent||'');
     const saved=status.startsWith('NEON 接続済み')||status==='NEON 保存済み';
     const eligible=Boolean(g.id&&g.status==='published'&&g.video&&/^https?:/i.test(g.video));
     const url=eligible&&saved?'https://ways.harf-way.com/embed/'+encodeURIComponent(String(g.id)):'';
-    const message=!eligible?'動画を設定し、公開状態にして保存すると利用できます。':!saved?'変更をNEONへ保存するとURLをコピーできます。':'公開用プレイヤーのURLです。WordPressではiframeのsrcに指定できます。';
+    const html=url?'<div style="width:100%;max-width:560px;aspect-ratio:16/9;overflow:hidden"><iframe src="'+url+'" loading="lazy" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen scrolling="no" style="display:block;width:100%;height:100%;border:0"></iframe></div>':'';
+    const message=!eligible?'動画を設定し、公開状態にして保存すると利用できます。':!saved?'変更をNEONへ保存するとコピーできます。':'埋め込みHTMLをWordPressのカスタムHTMLブロックに貼り付けてください。';
     if(field.value!==url)field.value=url;
-    if(button.disabled!==!url)button.disabled=!url;
+    if(code.value!==html)code.value=html;
+    box.querySelectorAll('[data-ways-embed-copy]').forEach(button=>{if(button.disabled!==!url)button.disabled=!url});
     if(box.dataset.embedMessage!==message){box.dataset.embedMessage=message;note.textContent=message}
   }
   function refreshAll(){injectEditor();refreshEmbed();refreshLive();refreshListTypes()}
