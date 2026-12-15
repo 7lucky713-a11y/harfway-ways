@@ -105,6 +105,7 @@ input:focus,select:focus{border-color:#6d9a85;box-shadow:0 0 0 3px rgba(109,154,
           </div>
 
           <p class="source" id="sourceRow"></p>
+          <div id="gameInfoTable"></div>
           <button class="btn" id="openStoreBtn" type="button">Steamストアを開く</button>
         </div>
       </div>
@@ -183,16 +184,25 @@ function gameInfoRows(data) {
   ];
 }
 
+function buildInfoTable(data) {
+  const cell = 'padding:10px 12px;border:1px solid #ddd;background:#fff;color:#000;font-size:1rem;font-weight:400;line-height:1.6;text-align:left;vertical-align:top;overflow-wrap:anywhere;';
+  const rows = gameInfoRows(data).map(([label, value]) =>
+    `    <tr><th scope="row" style="${cell}width:36%;">${escapeHtml(label)}</th><td style="${cell}">${escapeHtml(value)}</td></tr>`
+  ).join('\n');
+  return `<table class="harfway-steam-info" style="width:100%;border-collapse:collapse;table-layout:fixed;margin:.75em 0 1em;color:#000;font-size:1rem;">
+  <tbody>
+${rows}
+  </tbody>
+</table>`;
+}
+
 function buildLinkCode(data, hasMovie) {
   const store = withUtm(data.storeUrl);
-  const info = gameInfoRows(data).map(([label, value]) =>
-    '  ' + escapeHtml(label) + '：' + escapeHtml(value)
-  ).join('<br>\n');
   return `<p style="margin:.6em 0 0;font-size:.82em;color:#777;">
   ${hasMovie ? '映像出典：' : 'ストア情報：'}
-  <a href="${escapeHtml(store)}">Steamストア『${escapeHtml(data.name)}』 ↗</a><br>
-${info}
-</p>`;
+  <a href="${escapeHtml(store)}">Steamストア『${escapeHtml(data.name)}』 ↗</a>
+</p>
+${buildInfoTable(data)}`;
 }
 
 function buildCodes() {
@@ -307,8 +317,8 @@ async function renderSelection() {
   const storeUrl = withUtm(current.storeUrl);
   $('#sourceRow').innerHTML =
     (movie ? '映像出典：' : 'ストア情報：') + '<a id="generatorSteamSourceLink" href="' + escapeHtml(storeUrl) + '" target="_blank" rel="noopener noreferrer">' +
-    'Steamストア『' + escapeHtml(current.name) + '』 ↗</a>' +
-    gameInfoRows(current).map(([label, value]) => '<br>' + escapeHtml(label) + '：' + escapeHtml(value)).join('');
+    'Steamストア『' + escapeHtml(current.name) + '』 ↗</a>';
+  $('#gameInfoTable').innerHTML = buildInfoTable(current);
   const sourceLink = $('#generatorSteamSourceLink');
   if (sourceLink) {
     sourceLink.addEventListener('click', (event) => {
