@@ -48,6 +48,21 @@ function pickFromGroup(group) {
   return '';
 }
 
+function normalizeNames(values) {
+  return Array.isArray(values) ? values.map(value => clean(value, 300)).filter(Boolean) : [];
+}
+
+function normalizePrice(data) {
+  if (data.is_free === true) return '無料';
+  const price = data.price_overview;
+  if (price?.currency === 'JPY' && Number.isSafeInteger(price.final) && price.final >= 0) {
+    return clean(price.final_formatted, 100) || new Intl.NumberFormat('ja-JP', {
+      style: 'currency', currency: 'JPY'
+    }).format(price.final / 100);
+  }
+  return data.release_date?.coming_soon === true ? '未発表' : '取得不可';
+}
+
 function normalizeMovie(movie, index) {
   const hls = httpsUrl(movie?.hls_h264);
   const mp4 = pickFromGroup(movie?.mp4);
@@ -81,7 +96,7 @@ async function fetchSteam(appId) {
   let value;
 
   try {
-    const url = `https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&l=japanese`;
+    const url = `https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&l=japanese&cc=jp`;
     const response = await fetch(url, {
       headers: {
         accept: 'application/json',
@@ -111,6 +126,10 @@ async function fetchSteam(appId) {
         appId,
         name: clean(data.name, 400),
         storeUrl: canonicalStoreUrl(appId),
+        releaseDate: clean(data.release_date?.date, 200),
+        developers: normalizeNames(data.developers),
+        publishers: normalizeNames(data.publishers),
+        price: normalizePrice(data),
         movies,
         selectedIndex,
         updatedAt: new Date().toISOString()
