@@ -11,7 +11,11 @@ const PATCH_STYLE = `
 .ways-dest{border:1px solid #3b3e42;background:#0b0c0e;color:#b8bbc1;border-radius:10px;padding:11px 12px;text-align:left;cursor:pointer}
 .ways-dest b{display:block;font-size:12px}.ways-dest span{display:block;color:#7f838a;font-size:10px;margin-top:4px;line-height:1.4}
 .ways-dest.on{border-color:var(--a);box-shadow:inset 0 0 0 1px var(--a);background:#171a0e}.ways-dest.on b{color:var(--a)}
-@media(max-width:700px){.ways-destination-types{grid-template-columns:1fr}}
+.ways-embed-field{margin:10px 0;padding:12px;border:1px solid #30343a;border-radius:10px;background:#0d0f11}
+.ways-embed-field label{display:block;margin-bottom:6px;font-size:11px;font-weight:800}
+.ways-embed-row{display:flex;gap:8px;align-items:center}.ways-embed-row input{flex:1;min-width:0;width:100%;font-size:12px}.ways-embed-row button{white-space:nowrap}
+.ways-embed-note{display:block;margin-top:7px;color:#94949c;font-size:10px;line-height:1.5}
+@media(max-width:700px){.ways-destination-types{grid-template-columns:1fr}.ways-embed-row{flex-wrap:wrap}.ways-embed-row input{flex-basis:100%}}
 </style>`;
 
 const PATCH_SCRIPT = `
@@ -85,10 +89,36 @@ const PATCH_SCRIPT = `
       if(small.textContent!==next)small.textContent=next;
     });
   }
-  function refreshAll(){injectEditor();refreshLive();refreshListTypes()}
+  function refreshEmbed(){
+    const editor=document.querySelector('#editor'),g=current();if(!editor||!g)return;
+    const videoField=editor.querySelector('[data-k="video"]')?.closest('.field');if(!videoField)return;
+    let box=editor.querySelector('.ways-embed-field');
+    if(!box){
+      box=document.createElement('div');box.className='ways-embed-field';
+      box.innerHTML='<label for="waysEmbedUrl">埋め込み用URL</label><div class="ways-embed-row"><input id="waysEmbedUrl" type="text" readonly placeholder="公開・保存後に生成"><button type="button" class="btn" data-ways-embed-copy disabled>URLをコピー</button></div><small class="ways-embed-note" aria-live="polite"></small>';
+      videoField.insertAdjacentElement('afterend',box);
+      box.querySelector('button').addEventListener('click',async()=>{
+        const field=box.querySelector('input'),button=box.querySelector('button'),note=box.querySelector('small');
+        if(button.disabled||!field.value)return;
+        try{await navigator.clipboard.writeText(field.value);note.textContent='埋め込み用URLをコピーしました。'}
+        catch{field.focus();field.select();note.textContent='URLを選択しました。Ctrl+Cでコピーしてください。'}
+      });
+    }
+    const field=box.querySelector('input'),button=box.querySelector('button'),note=box.querySelector('small');
+    const status=String(document.querySelector('#state')?.textContent||'');
+    const saved=status.startsWith('NEON 接続済み')||status==='NEON 保存済み';
+    const eligible=Boolean(g.id&&g.status==='published'&&g.video&&/^https?:/i.test(g.video));
+    const url=eligible&&saved?'https://ways.harf-way.com/embed/'+encodeURIComponent(String(g.id)):'';
+    const message=!eligible?'動画を設定し、公開状態にして保存すると利用できます。':!saved?'変更をNEONへ保存するとURLをコピーできます。':'公開用プレイヤーのURLです。WordPressではiframeのsrcに指定できます。';
+    if(field.value!==url)field.value=url;
+    if(button.disabled!==!url)button.disabled=!url;
+    if(box.dataset.embedMessage!==message){box.dataset.embedMessage=message;note.textContent=message}
+  }
+  function refreshAll(){injectEditor();refreshEmbed();refreshLive();refreshListTypes()}
   const editor=document.querySelector('#editor'); if(editor)new MutationObserver(()=>queueMicrotask(refreshAll)).observe(editor,{childList:true,subtree:true});
   const list=document.querySelector('#list'); if(list)new MutationObserver(()=>queueMicrotask(refreshListTypes)).observe(list,{childList:true,subtree:true});
   const live=document.querySelector('#live'); if(live)new MutationObserver(()=>queueMicrotask(refreshLive)).observe(live,{childList:true,subtree:true});
+  const embedState=document.querySelector('#state');if(embedState)new MutationObserver(refreshEmbed).observe(embedState,{childList:true,subtree:true,characterData:true});
   refreshAll();
 })();
 </script>`;
