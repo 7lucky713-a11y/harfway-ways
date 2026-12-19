@@ -138,12 +138,9 @@
       ? 'スマートフォンの音量調整は本番URLで確認できます'
       : `音量 ${Math.round(mobileVolume * 100)}%`;
     const sound = document.querySelector('#mSound');
-    if (sound) {
-      sound.disabled = unavailableOnPreview;
-      sound.title = unavailableOnPreview
-        ? 'スマートフォンの音声は本番URLで確認できます'
-        : '音声';
-    }
+    if (sound) sound.title = unavailableOnPreview
+      ? 'Previewでは音量調整を確認できません'
+      : '音声';
   }
 
   function applyVolume(scope = document, activate = false) {
@@ -234,6 +231,12 @@
     scan(document);
     const sound = document.querySelector('#mSound');
     sound?.addEventListener('click', () => applyVolume(document, true), true);
+    document.addEventListener('pointerdown', () => {
+      if (innerWidth >= 900) return;
+      const context = getAudioContext();
+      if (context && context.state !== 'running') context.resume().catch(() => {});
+      applyVolume(document, true);
+    }, { capture: true, once: true });
 
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
