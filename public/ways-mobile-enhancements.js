@@ -50,10 +50,10 @@
       const raw = localStorage.getItem(VOLUME_KEY);
       if (raw !== null && raw !== '') {
         const stored = Number(raw);
-        if (Number.isFinite(stored)) return Math.max(0, Math.min(1, stored));
+        if (Number.isFinite(stored)) return Math.max(0, Math.min(0.8, stored));
       }
     } catch {}
-    return 0.7;
+    return 0.8;
   }
 
   let mobileVolume = readVolume();
@@ -132,10 +132,18 @@
     const needsAudioContext = videos.some((video) => !supportsElementVolume(video));
     const canUseAudioContext = window.location.origin === CANONICAL_AUDIO_ORIGIN
       && !!(window.AudioContext || window.webkitAudioContext);
-    slider.disabled = needsAudioContext && !canUseAudioContext;
-    slider.title = slider.disabled
-      ? 'Previewではスマートフォンの音量調整を確認できません'
+    const unavailableOnPreview = needsAudioContext && !canUseAudioContext;
+    slider.disabled = unavailableOnPreview;
+    slider.title = unavailableOnPreview
+      ? 'スマートフォンの音量調整は本番URLで確認できます'
       : `音量 ${Math.round(mobileVolume * 100)}%`;
+    const sound = document.querySelector('#mSound');
+    if (sound) {
+      sound.disabled = unavailableOnPreview;
+      sound.title = unavailableOnPreview
+        ? 'スマートフォンの音声は本番URLで確認できます'
+        : '音声';
+    }
   }
 
   function applyVolume(scope = document, activate = false) {
@@ -224,6 +232,8 @@
   function boot() {
     addStyles();
     scan(document);
+    const sound = document.querySelector('#mSound');
+    sound?.addEventListener('click', () => applyVolume(document, true), true);
 
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
