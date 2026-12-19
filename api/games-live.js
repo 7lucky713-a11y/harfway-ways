@@ -211,7 +211,7 @@ export default async function handler(req, res) {
     try{
       const published=await loadPublishedWays(req.query?.includeLabels==='1');
       const merged=await mergeCoreMetadata(published.entries);
-      const source=merged.core.ok?'${published.source}+shared-content-core':published.source;
+      const source=merged.core.ok?String(published.source||'')+'+shared-content-core':published.source;
       return res.status(200).json({...published,...merged,source});
     }catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
   }
