@@ -2,7 +2,7 @@ import {runArticleMutation} from './_sale-article-mutation.js';
 import {saveArchiveArticleAtomic} from '../lib/archive-article-transaction.mjs';
 import { neon } from '@neondatabase/serverless';
 import { createHash } from 'node:crypto';
-import { archiveDatabaseConfig, authorizeArchiveRequest, archiveCors } from './archive-core.js';
+import { archiveDatabaseConfig, authorizeArchiveRequest, authorizeWordPressSyncRequest, archiveCors } from './archive-core.js';
 
 function makeId(prefix,value){const hash=createHash('sha256').update(String(value||'')).digest('hex').slice(0,20);return `${prefix}:${hash}`}
 function cleanString(value,max=150000){return String(value||'').trim().slice(0,max)}
@@ -17,7 +17,9 @@ export default async function handler(req,res){
   if(req.method==='OPTIONS')return res.status(204).end();
   if(req.method!=='POST')return res.status(405).json({ok:false,error:'method_not_allowed'});
 
-  const auth=await authorizeArchiveRequest(req);
+  const auth=req.headers['x-harfway-publish-key']
+    ? await authorizeWordPressSyncRequest(req)
+    : await authorizeArchiveRequest(req);
   if(!auth.ok)return res.status(auth.status||401).json({ok:false,error:auth.error,authRequired:auth.authRequired});
   const config=auth.config||archiveDatabaseConfig();
 

@@ -3,6 +3,7 @@ import {waysPublicationRequested,loadPublishedWays} from './_ways-publication.js
 import { loadLabelCatalog, buildLabelCatalog, normalizeDefinitions } from './ways-labels.js';
 import {localCoreBundleAvailable,loadCoreLabelBundle} from './_ways-core-label-bundle.js';
 import staticGamesHandler from './games.js';
+import coreGamesHandler from './core/games.js';
 
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 const CORE_API_URL = process.env.HARFWAY_CORE_API_URL || 'https://harfway-playback.vercel.app/api/core/games';
@@ -170,7 +171,22 @@ export function mergeCoreRows(entries,games,version='0.3') {
 
     return { entries: merged, core: { ok: true, matched, total: entries.length, version: String(version || ''), methods } };
 }
+async function localCoreGamesPayload(){
+  let statusCode=200,payload=null;
+  const res={setHeader(){},status(code){statusCode=code;return this},json(value){payload=value;return this},end(value){payload=value;return this}};
+  await coreGamesHandler({method:'GET',query:{limit:'500'},headers:{}},res);
+  if(statusCode>=400||!payload?.ok||!Array.isArray(payload.games))throw new Error('local_core_games_failed');
+  return payload;
+}
 async function mergeCoreMetadata(entries){
+  if(process.env.VERCEL_ENV==='preview'){
+    try{
+      const data=await localCoreGamesPayload();
+      return mergeCoreRows(entries,data.games,data.version);
+    }catch(error){
+      console.warn('[ways-games-live] preview local core unavailable; using configured Core API:',error?.message||error);
+    }
+  }
   try{
     const response=await fetch(`${CORE_API_URL}?limit=500`,{method:'GET',cache:'no-store',headers:{accept:'application/json'}});
     const data=await response.json().catch(()=>({}));
@@ -192,8 +208,12 @@ export default async function handler(req, res) {
     catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
   }
   if(waysPublicationRequested()){
-    try{return res.status(200).json(await loadPublishedWays(req.query?.includeLabels==='1'))}
-    catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
+    try{
+      const published=await loadPublishedWays(req.query?.includeLabels==='1');
+      const merged=await mergeCoreMetadata(published.entries);
+      const source=merged.core.ok?String(published.source||'')+'+shared-content-core':published.source;
+      return res.status(200).json({...published,...merged,source});
+    }catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
   }
   try {
     const editor = await fetchEditorGames();

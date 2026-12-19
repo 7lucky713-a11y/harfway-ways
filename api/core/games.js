@@ -65,7 +65,21 @@ export default async function handler(req, res) {
     if (id) {
       rows = await sql`
         SELECT
-          c.id,c.title,c.description,c.store_url,c.article_url,c.category,c.status,c.source_of_truth,c.tags,
+          c.id,c.title,c.description,c.store_url,
+          COALESCE(NULLIF(c.article_url,''),(
+            SELECT a.url
+            FROM core.content_game_links l
+            JOIN core.contents a ON a.id=l.content_id
+            WHERE l.game_id=c.id
+              AND l.relation_type='mentioned'
+              AND a.content_type='article'
+              AND a.source='archive-salvager'
+              AND a.status IN ('reviewed','published')
+              AND COALESCE(a.url,'')<>''
+            ORDER BY a.published_at DESC NULLS LAST,a.updated_at DESC,a.id ASC
+            LIMIT 1
+          ),'') AS article_url,
+          c.category,c.status,c.source_of_truth,c.tags,
           COALESCE((
             SELECT jsonb_agg(
               jsonb_build_object(
@@ -87,7 +101,21 @@ export default async function handler(req, res) {
       const pattern = `%${q}%`;
       rows = await sql`
         SELECT
-          c.id,c.title,c.description,c.store_url,c.article_url,c.category,c.status,c.source_of_truth,c.tags,
+          c.id,c.title,c.description,c.store_url,
+          COALESCE(NULLIF(c.article_url,''),(
+            SELECT a.url
+            FROM core.content_game_links l
+            JOIN core.contents a ON a.id=l.content_id
+            WHERE l.game_id=c.id
+              AND l.relation_type='mentioned'
+              AND a.content_type='article'
+              AND a.source='archive-salvager'
+              AND a.status IN ('reviewed','published')
+              AND COALESCE(a.url,'')<>''
+            ORDER BY a.published_at DESC NULLS LAST,a.updated_at DESC,a.id ASC
+            LIMIT 1
+          ),'') AS article_url,
+          c.category,c.status,c.source_of_truth,c.tags,
           COALESCE((
             SELECT jsonb_agg(
               jsonb_build_object(
@@ -124,7 +152,21 @@ export default async function handler(req, res) {
     } else {
       rows = await sql`
         SELECT
-          c.id,c.title,c.description,c.store_url,c.article_url,c.category,c.status,c.source_of_truth,c.tags,
+          c.id,c.title,c.description,c.store_url,
+          COALESCE(NULLIF(c.article_url,''),(
+            SELECT a.url
+            FROM core.content_game_links l
+            JOIN core.contents a ON a.id=l.content_id
+            WHERE l.game_id=c.id
+              AND l.relation_type='mentioned'
+              AND a.content_type='article'
+              AND a.source='archive-salvager'
+              AND a.status IN ('reviewed','published')
+              AND COALESCE(a.url,'')<>''
+            ORDER BY a.published_at DESC NULLS LAST,a.updated_at DESC,a.id ASC
+            LIMIT 1
+          ),'') AS article_url,
+          c.category,c.status,c.source_of_truth,c.tags,
           COALESCE((
             SELECT jsonb_agg(
               jsonb_build_object(
