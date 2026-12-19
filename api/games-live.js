@@ -208,8 +208,12 @@ export default async function handler(req, res) {
     catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
   }
   if(waysPublicationRequested()){
-    try{return res.status(200).json(await loadPublishedWays(req.query?.includeLabels==='1'))}
-    catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
+    try{
+      const published=await loadPublishedWays(req.query?.includeLabels==='1');
+      const merged=await mergeCoreMetadata(published.entries);
+      const source=merged.core.ok?'${published.source}+shared-content-core':published.source;
+      return res.status(200).json({...published,...merged,source});
+    }catch{return res.status(503).json({ok:false,error:'ways_catalog_not_ready'})}
   }
   try {
     const editor = await fetchEditorGames();
