@@ -7,7 +7,7 @@ const source = raw
   .replace(/const API\s*=\s*['"]\/api\/games['"]\s*;/g, "const API='/api/games-live?includeLabels=1';")
   .replace(
     "let items=[],filtered=[],selected=0,muted=true,userPaused=false,activeTag='',mobileMuted=false,orientationOverride='auto';",
-    "let activeContentType=new URLSearchParams(location.search).get('view')==='tip'?'tip':'discover';let items=[],filtered=[],selected=0,muted=false,userPaused=false,activeTag='',mobileMuted=true,orientationOverride='auto';"
+    "let activeContentType=new URLSearchParams(location.search).get('view')==='tip'?'tip':'discover';let items=[],filtered=[],selected=0,muted=false,userPaused=false,activeTag='',mobileMuted=false,orientationOverride='auto';"
   )
   .replace('<video id="mainVideo" muted playsinline loop preload="auto"></video>', '<video id="mainVideo" playsinline loop preload="auto"></video>')
   .replace('<button id="sound" class="icon" title="音声">🔇</button>', '<button id="sound" class="icon" title="音声">🔊</button>')

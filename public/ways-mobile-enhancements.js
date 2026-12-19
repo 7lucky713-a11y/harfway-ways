@@ -59,7 +59,7 @@
   let mobileVolume = readVolume();
 
   function saveVolume(value) {
-    mobileVolume = Math.max(0, Math.min(1, Number(value) || 0));
+    mobileVolume = Math.max(0, Math.min(0.8, Number(value) || 0));
     try { localStorage.setItem(VOLUME_KEY, String(mobileVolume)); } catch {}
   }
 
@@ -93,7 +93,7 @@
   function applyVideoVolume(video, activate = false) {
     if (!video) return false;
     if (supportsElementVolume(video)) {
-      applyVideoVolume(video);
+      video.volume = mobileVolume;
       return true;
     }
 
@@ -128,7 +128,7 @@
   function updateSliderAvailability() {
     const slider = document.querySelector('#mVolume');
     if (!slider) return;
-    const videos = [...document.querySelectorAll('.m-card video')];
+    const videos = [...document.querySelectorAll('.m-card video, .ways-ad-mobile video')];
     const needsAudioContext = videos.some((video) => !supportsElementVolume(video));
     const canUseAudioContext = window.location.origin === CANONICAL_AUDIO_ORIGIN
       && !!(window.AudioContext || window.webkitAudioContext);
@@ -144,7 +144,7 @@
   }
 
   function applyVolume(scope = document, activate = false) {
-    scope.querySelectorAll?.('.m-card video').forEach((video) => {
+    scope.querySelectorAll?.('.m-card video, .ways-ad-mobile video').forEach((video) => {
       applyVideoVolume(video, activate);
     });
     updateSliderAvailability();
@@ -172,7 +172,7 @@
     slider.id = 'mVolume';
     slider.type = 'range';
     slider.min = '0';
-    slider.max = '1';
+    slider.max = '0.8';
     slider.step = '0.05';
     slider.value = String(mobileVolume);
     slider.setAttribute('aria-label', '音量');
