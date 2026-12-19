@@ -288,7 +288,7 @@
   function mobileCard() {
     const tags = Array.isArray(ad.targetTags) ? ad.targetTags : [];
     const isVideo = !!ad.mediaUrl && (ad.mediaMime || '').startsWith('video/');
-    const video = `<video muted playsinline loop preload="none" ${isVideo ? `data-src="${esc(ad.mediaUrl)}"` : ''}></video>`;
+    const video = `<video muted playsinline loop preload="none" ${location.origin === 'https://ways.harf-way.com' ? 'crossorigin="anonymous"' : ''} ${isVideo ? `data-src="${esc(ad.mediaUrl)}"` : ''}></video>`;
     const media = !isVideo && ad.mediaUrl
       ? `<img class="ways-ad-mobile-media" src="${esc(ad.mediaUrl)}" alt="">`
       : !ad.mediaUrl

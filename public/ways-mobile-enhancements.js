@@ -63,10 +63,86 @@
     try { localStorage.setItem(VOLUME_KEY, String(mobileVolume)); } catch {}
   }
 
-  function applyVolume(scope = document) {
+  const CANONICAL_AUDIO_ORIGIN = 'https://ways.harf-way.com';
+  const elementVolumeSupport = new WeakMap();
+  const audioRoutes = new WeakMap();
+  let mobileAudioContext = null;
+
+  function supportsElementVolume(video) {
+    if (elementVolumeSupport.has(video)) return elementVolumeSupport.get(video);
+    const previous = video.volume;
+    let supported = false;
+    try {
+      video.volume = 0.5;
+      supported = Math.abs(Number(video.volume) - 0.5) < 0.02;
+      video.volume = previous;
+    } catch {
+      try { video.volume = previous; } catch {}
+    }
+    elementVolumeSupport.set(video, supported);
+    return supported;
+  }
+
+  function getAudioContext() {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) return null;
+    if (!mobileAudioContext) mobileAudioContext = new Context();
+    return mobileAudioContext;
+  }
+
+  function applyVideoVolume(video, activate = false) {
+    if (!video) return false;
+    if (supportsElementVolume(video)) {
+      applyVideoVolume(video);
+      return true;
+    }
+
+    const canonicalOrigin = window.location.origin === CANONICAL_AUDIO_ORIGIN;
+    const canUseAudioContext = !!(window.AudioContext || window.webkitAudioContext);
+    if (!canonicalOrigin || !canUseAudioContext) return false;
+
+    let route = audioRoutes.get(video);
+    const shouldCreateRoute = activate || mobileAudioContext?.state === 'running';
+    if (!route && shouldCreateRoute) {
+      try {
+        const context = getAudioContext();
+        if (!context) return false;
+        const source = context.createMediaElementSource(video);
+        const gain = context.createGain();
+        source.connect(gain);
+        gain.connect(context.destination);
+        route = { gain };
+        audioRoutes.set(video, route);
+      } catch {
+        return false;
+      }
+    }
+
+    if (!route) return true;
+    const context = getAudioContext();
+    route.gain.gain.setTargetAtTime(mobileVolume, context.currentTime, 0.015);
+    if (activate && context.state !== 'running') context.resume().catch(() => {});
+    return true;
+  }
+
+  function updateSliderAvailability() {
+    const slider = document.querySelector('#mVolume');
+    if (!slider) return;
+    const videos = [...document.querySelectorAll('.m-card video')];
+    const needsAudioContext = videos.some((video) => !supportsElementVolume(video));
+    const canUseAudioContext = window.location.origin === CANONICAL_AUDIO_ORIGIN
+      && !!(window.AudioContext || window.webkitAudioContext);
+    slider.disabled = needsAudioContext && !canUseAudioContext;
+    slider.title = slider.disabled
+      ? 'Previewではスマートフォンの音量調整を確認できません'
+      : `音量 ${Math.round(mobileVolume * 100)}%`;
+  }
+
+  function applyVolume(scope = document, activate = false) {
     scope.querySelectorAll?.('.m-card video').forEach((video) => {
-      video.volume = mobileVolume;
+      applyVideoVolume(video, activate);
     });
+    updateSliderAvailability();
   }
 
   function syncSoundToVolume() {
@@ -100,8 +176,8 @@
     slider.addEventListener('input', () => {
       saveVolume(slider.value);
       slider.title = `音量 ${Math.round(mobileVolume * 100)}%`;
-      applyVolume(document);
       syncSoundToVolume();
+      applyVolume(document, true);
     });
 
     wrap.appendChild(slider);
