@@ -1,3 +1,4 @@
+import { timingSafeEqual, createHash } from 'node:crypto';
 const EDITOR_URL = process.env.WAYS_EDITOR_URL || 'https://harfway-playback-editor.vercel.app';
 
 export function archiveDatabaseConfig() {
@@ -52,7 +53,22 @@ export async function authorizeArchiveRequest(req) {
   }
 }
 
+export async function authorizeWordPressSyncRequest(req) {
+  const config = archiveDatabaseConfig();
+  const supplied = String(req.headers['x-harfway-publish-key'] || '').trim();
+  const expected = String(process.env.WP_ARCHIVE_SYNC_KEY || '').trim();
+  if (!supplied || !expected) {
+    return { ok: false, status: 401, error: 'wordpress_sync_key_required', config, authRequired: true };
+  }
+  const suppliedHash = createHash('sha256').update(supplied).digest();
+  const expectedHash = createHash('sha256').update(expected).digest();
+  if (!timingSafeEqual(suppliedHash, expectedHash)) {
+    return { ok: false, status: 401, error: 'invalid_wordpress_sync_key', config, authRequired: true };
+  }
+  return { ok: true, config, authRequired: true };
+}
+
 export function archiveCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key, X-Showcase-Admin-Key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key, X-Showcase-Admin-Key, X-HARFWAY-Publish-Key');
 }
