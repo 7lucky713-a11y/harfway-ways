@@ -55,10 +55,13 @@ function normalizeNames(values) {
 function normalizePrice(data) {
   if (data.is_free === true) return '無料';
   const price = data.price_overview;
-  if (price?.currency === 'JPY' && Number.isSafeInteger(price.final) && price.final >= 0) {
-    return clean(price.final_formatted, 100) || new Intl.NumberFormat('ja-JP', {
+  const hasListPrice = Number.isSafeInteger(price?.initial) && price.initial >= 0;
+  const amount = hasListPrice ? price.initial : price?.final;
+  if (price?.currency === 'JPY' && Number.isSafeInteger(amount) && amount >= 0) {
+    const formatted = hasListPrice ? price.initial_formatted : price.final_formatted;
+    return clean(formatted, 100) || new Intl.NumberFormat('ja-JP', {
       style: 'currency', currency: 'JPY'
-    }).format(price.final / 100);
+    }).format(amount / 100);
   }
   return data.release_date?.coming_soon === true ? '未発表' : '取得不可';
 }
